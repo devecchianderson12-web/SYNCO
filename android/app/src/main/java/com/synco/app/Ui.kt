@@ -193,7 +193,12 @@ fun TextView.paintConn() {
 /** Barra inferior con íconos. */
 fun Context.bottomBar(items: List<Triple<String, Boolean, () -> Unit>>): LinearLayout {
     val bar = row().apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Pal.surface); setPadding(dp(6), dp(4), dp(6), dp(4)) }
-    for ((g, on, a) in items) bar.add(flatButton(g, 20f, if (on) Pal.accent else Pal.muted, a), 0, dp(52), 1f)
+    for ((g, on, a) in items) {
+        val b = flatButton(g, 20f, if (on) Pal.accent else Pal.muted, a)
+        // Los emojis no toman color: el mando abierto se marca con una píldora celeste.
+        if (on) b.background = rounded(Pal.accent, dp(20).toFloat())
+        bar.add(b, 0, dp(48), 1f, margin = 4)
+    }
     return bar
 }
 
@@ -230,3 +235,14 @@ fun Context.tile(icon: String, name: String, desc: String?, on: Boolean = false,
         isClickable = true; isFocusable = true
         setOnClickListener { context.vibrate(); onClick() }
     }
+
+/** Pone el contenido sin taparse con la barra de estado, la de navegación ni el teclado (Android 15 dibuja de borde a borde). */
+fun android.app.Activity.setSafeContent(root: View) {
+    val wrap = FrameLayout(this).apply { setBackgroundColor(Pal.surface) }
+    wrap.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    if (android.os.Build.VERSION.SDK_INT >= 30) wrap.setOnApplyWindowInsetsListener { v, ins ->
+        val b = ins.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime())
+        v.setPadding(b.left, b.top, b.right, b.bottom); ins
+    }
+    setContentView(wrap)
+}

@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var drawer: FrameLayout
     private var screen = Screen.MANDOS
     private var category = ""
+    private var catScroll: android.widget.ScrollView? = null
+    private var keepScroll = 0
     private var update: Updater.Found? = null
     private val stateL: () -> Unit = {
         banner.paintConn()
@@ -96,7 +98,7 @@ class MainActivity : Activity() {
         root.addView(main, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         drawer = buildDrawer()
         root.addView(drawer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        setContentView(root)
+        setSafeContent(root)
         banner.paintConn()
     }
 
@@ -109,7 +111,7 @@ class MainActivity : Activity() {
                 barHolder.fill(appBar("☰", { openDrawer() }, "Mandos"))
                 content.fill(remotesScreen())
                 bottomHolder.fill(bottomBar(listOf(
-                    Triple("⟳", false) { Conn.server?.let { Conn.connect(it) } ?: Conn.autoFind(force = true) },
+                    Triple("🔄", false) { Conn.server?.let { Conn.connect(it) } ?: Conn.autoFind(force = true) },
                     Triple("🖥", false) { show(Screen.SERVIDORES) },
                     Triple("🎙", false) { startVoice() },
                 )))
@@ -217,7 +219,7 @@ class MainActivity : Activity() {
         val tiles = Remotes.categories.filter { c -> all.any { it.cat == c } }.map { c ->
             val inCat = all.filter { it.cat == c && it.id != "custom_new" }
             val n = inCat.count { Prefs.isSelected(it.id) }
-            tile(Remotes.categoryIcons[c] ?: "•", c, "$n de ${inCat.size} en Mandos") { category = c; show(Screen.CATEGORIA) }
+            tile(Remotes.categoryIcons[c] ?: "•", c, if (inCat.isEmpty()) "Creá tus propios mandos" else "$n de ${inCat.size} en Mandos") { category = c; show(Screen.CATEGORIA) }
         }
         val col = column().apply { setPadding(dp(8), dp(8), dp(8), dp(8)) }
         col.add(label("Elegí una categoría y tocá los mandos que querés tener a mano.", 14f, Pal.muted).apply { setPadding(dp(8), dp(4), dp(8), dp(8)) })
@@ -229,12 +231,19 @@ class MainActivity : Activity() {
         val tiles = allRemotes().filter { it.cat == cat }.map { r ->
             tile(r.icon, r.name, r.desc, Prefs.isSelected(r.id)) {
                 if (r.id == "custom_new") CustomEditor.create(this) { show(Screen.CATEGORIA) }
-                else { Prefs.toggleSelected(r.id); show(Screen.CATEGORIA) }
+                else {
+                    // Mantiene la posición de la lista al marcar o desmarcar.
+                    Prefs.toggleSelected(r.id); keepScroll = catScroll?.scrollY ?: 0; show(Screen.CATEGORIA)
+                }
             }
         }
         val col = column().apply { setPadding(dp(8), dp(8), dp(8), dp(8)) }
         col.add(grid(tiles))
-        return scroll(col)
+        val sc = scroll(col)
+        catScroll = sc
+        val y = keepScroll; keepScroll = 0
+        if (y > 0) sc.post { sc.scrollTo(0, y) }
+        return sc
     }
 
     // ---------------- Servidores ----------------
@@ -392,7 +401,7 @@ class MainActivity : Activity() {
         sep("Otros")
         item("↗", "Compartir") { share() }
         item("ⓘ", "Estado") { show(Screen.ESTADO) }
-        item("⏻", "Salir") { Conn.disconnect(); finishAffinity() }
+        item("🚪", "Salir") { Conn.disconnect(); finishAffinity() }
         panel.add(scroll(items), h = 0, weight = 1f)
         d.addView(panel, FrameLayout.LayoutParams(dp(290), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
         return d

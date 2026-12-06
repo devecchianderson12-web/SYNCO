@@ -68,7 +68,7 @@ class RemoteActivity : Activity() {
             Triple("🎙", false) { startVoice() },
         )), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.add(bottom)
-        setContentView(root)
+        setSafeContent(root)
         Conn.onMessage(msgL); Conn.onState(stateL)
         if (!Conn.connected && Conn.state != Conn.State.CONNECTING) Conn.connectLast()
         paintStatus()
@@ -170,7 +170,12 @@ class RemoteActivity : Activity() {
 
     // ---------- Mosaicos que llenan la pantalla (multimedia, lupa, energía) ----------
     private fun tileButton(text: String, kind: Int = 0): TextView = TextView(this).apply {
-        this.text = text; gravity = Gravity.CENTER; textSize = if (text.length <= 2) 30f else 16f
+        gravity = Gravity.CENTER; textSize = if (text.length <= 2) 30f else 16f
+        // Primera línea (ícono) más grande que el texto de abajo.
+        val nl = text.indexOf('\n')
+        this.text = if (nl > 0) android.text.SpannableString(text).apply {
+            setSpan(android.text.style.RelativeSizeSpan(2f), 0, nl, 0)
+        } else text
         typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         val bg = when (kind) { 1 -> Pal.accent; 2 -> Pal.danger; else -> Pal.surface2 }
         setTextColor(when (kind) { 1 -> Pal.onAccent; 2 -> android.graphics.Color.parseColor("#2A0707"); else -> Pal.text })
@@ -375,7 +380,7 @@ class RemoteActivity : Activity() {
         }
         frame.fill(view)
         fun small(glyph: String, act: () -> Unit) = flatButton(glyph, 18f, Pal.text, act).apply { background = rounded(Pal.surface2, dp(12).toFloat(), dp(1), Pal.line) }
-        val monBtn = small("🖵") {
+        val monBtn = small("🖥") {
             choose("Monitor", (1..monitors).map { (if (it - 1 == mon) "◉  " else "○  ") + "Monitor #$it" }) { i -> mon = i; ask() }
         }
         frame.addView(monBtn, FrameLayout.LayoutParams(dp(44), dp(40), Gravity.END or Gravity.TOP).apply { setMargins(0, dp(8), dp(8), 0) })
@@ -644,11 +649,11 @@ class RemoteActivity : Activity() {
             Thread { val ok = Wol.wake(s); runOnUiThread { Toast.makeText(this, if (ok) "Señal enviada a ${s.name}" else "Falta la MAC de ${s.name}", Toast.LENGTH_LONG).show() } }.start()
         }
         return tileGrid(listOf(
-            listOf(t("↻\nReiniciar", 2) { confirm("Reiniciar", "restart") }, t("⏻\nApagar", 2) { confirm("Apagar", "shutdown") }),
+            listOf(t("↻\nReiniciar", 2) { confirm("Reiniciar", "restart") }, t("🔌\nApagar", 2) { confirm("Apagar", "shutdown") }),
             listOf(t("🚪\nCerrar sesión") { confirm("Cerrar sesión", "logoff") }, t("🔒\nBloquear") { Conn.send("pwr", "op" to "lock") }),
             listOf(t("🌙\nSuspender") { Conn.send("pwr", "op" to "sleep") }, t("⚡\nEncender (Wake on LAN)", 1) { wol() }),
             listOf(t("💤\nHibernar") { Conn.send("pwr", "op" to "hibernate") }, t("✋\nCancelar apagado") { Conn.send("pwr", "op" to "abort") }),
-            listOf(t("🖵\nApagar pantalla") { Conn.send("pwr", "op" to "monoff") }, t("⏲\nApagar en…") {
+            listOf(t("🌑\nApagar pantalla") { Conn.send("pwr", "op" to "monoff") }, t("⏲\nApagar en…") {
                 val mins = listOf(15, 30, 60, 120)
                 choose("Apagar la PC en", mins.map { "$it minutos" }) { i ->
                     Conn.send("pwr", "op" to "timer", "s" to mins[i] * 60)
@@ -702,6 +707,6 @@ class RemoteActivity : Activity() {
         col.add(label("O abrir un mando", 14f, Pal.muted, true).apply { setPadding(dp(6), 0, 0, 0) }, top = 14)
         for (r in Remotes.all.filter { it.id != "custom_new" }.take(14)) col.add(button("${r.icon}  ${r.name}") { startNfc(LinkActivity.remoteUri(r.id)) }, top = 6)
         root.add(scroll(col), h = 0, weight = 1f)
-        setContentView(root)
+        setSafeContent(root)
     }
 }

@@ -118,7 +118,7 @@ object Remotes {
         // ---------- Esenciales ----------
         add("basic", "Mouse y teclado", "Touchpad con gestos y teclado completo", "🖱", "Esenciales", Kind.TOUCHPAD)
         add("media", "Multimedia", "Reproducir, pausar, pistas y volumen para cualquier programa", "🎵", "Esenciales", Kind.GRID, media)
-        add("power", "Energía", "Apagar, reiniciar, suspender, bloquear y encender a distancia", "⏻", "Esenciales", Kind.POWER)
+        add("power", "Energía", "Apagar, reiniciar, suspender, bloquear y encender a distancia", "🔌", "Esenciales", Kind.POWER)
         add("screen", "Pantalla", "Ver la pantalla de la PC y tocar para hacer clic", "🖥", "Esenciales", Kind.SCREEN)
         add("magnifier", "Lupa", "Controla la lupa de Windows", "🔍", "Esenciales", Kind.GRID, listOf(
             row(bc("🔍−\nAlejar", cmd("mag", "op" to "out"), repeat = true), bc("▲", cmd("mag", "op" to "up"), repeat = true), bc("🔍+\nAcercar", cmd("mag", "op" to "in"), primary = true, repeat = true)),
@@ -151,7 +151,7 @@ object Remotes {
             row(b("Ejecutar", "WIN+R"), b("Menú Win+X", "WIN+X"), b("Emojis", "WIN+PERIOD")),
             row(b("Administrador", "CTRL+SHIFT+ESC"), b("Bloquear", "WIN+L"), b("Proyectar", "WIN+P")),
         ))
-        add("monitor", "Monitor", "Apagar la pantalla y elegir cómo se usan los monitores", "🖵", "Sistema", Kind.GRID, listOf(
+        add("monitor", "Monitor", "Apagar la pantalla y elegir cómo se usan los monitores", "🖥", "Sistema", Kind.GRID, listOf(
             row(bc("Apagar pantalla", cmd("pwr", "op" to "monoff"), primary = true)),
             title("Proyectar"),
             row(bc("Solo PC", cmd("run", "cmd" to "DisplaySwitch.exe", "args" to "/internal")), bc("Duplicar", cmd("run", "cmd" to "DisplaySwitch.exe", "args" to "/clone"))),
