@@ -54,11 +54,26 @@ class ScreenView(ctx: Context) : View(ctx) {
 
     fun setFrame(b: Bitmap) { frame?.recycle(); frame = b; invalidate() }
 
+    /** true = la imagen se apoya arriba (deja espacio libre abajo para los botones). */
+    var alignTop = false
+
+    /** Zoom con los botones − / + alrededor del centro de la vista. */
+    fun zoomBy(f: Float) {
+        val ns = (scale * f).coerceIn(1f, 6f)
+        val cx = width / 2f; val cy = height / 2f
+        panX = cx - (cx - panX) * ns / scale
+        panY = cy - (cy - panY) * ns / scale
+        scale = ns
+        if (scale <= 1.01f) { scale = 1f; panX = 0f; panY = 0f }
+        clamp(); invalidate()
+    }
+
     private fun base(): RectF {
         val f = frame ?: return RectF()
         val k = minOf(width / f.width.toFloat(), height / f.height.toFloat())
         val w = f.width * k; val h = f.height * k
-        return RectF((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+        val top = if (alignTop) dp(56).toFloat().coerceAtMost((height - h).coerceAtLeast(0f)) else (height - h) / 2
+        return RectF((width - w) / 2, top, (width + w) / 2, top + h)
     }
 
     private fun clamp() {

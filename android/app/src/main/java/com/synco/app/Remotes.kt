@@ -33,9 +33,9 @@ fun title(t: String) = Row(emptyList(), t)
 
 object Remotes {
     private val media = listOf(
-        row(b("⏮", "MEDIA_PREV"), b("⏯", "MEDIA_PLAY_PAUSE", primary = true), b("⏭", "MEDIA_NEXT")),
-        row(b("⏹", "MEDIA_STOP"), b("🔇", "VOLUME_MUTE")),
-        row(b("🔉", "VOLUME_DOWN", repeat = true), b("🔊", "VOLUME_UP", repeat = true)),
+        row(b("🔉\nBajar", "VOLUME_DOWN", repeat = true), b("🔇\nSilencio", "VOLUME_MUTE"), b("🔊\nSubir", "VOLUME_UP", repeat = true)),
+        row(b("⏮\nAnterior", "MEDIA_PREV"), b("⏭\nSiguiente", "MEDIA_NEXT")),
+        row(b("⏹\nDetener", "MEDIA_STOP"), b("⏯\nReproducir / pausa", "MEDIA_PLAY_PAUSE", primary = true)),
     )
 
     /** Mando de reproductor: los atajos se mandan a la ventana de ese programa. */
@@ -121,15 +121,10 @@ object Remotes {
         add("power", "Energía", "Apagar, reiniciar, suspender, bloquear y encender a distancia", "⏻", "Esenciales", Kind.POWER)
         add("screen", "Pantalla", "Ver la pantalla de la PC y tocar para hacer clic", "🖥", "Esenciales", Kind.SCREEN)
         add("magnifier", "Lupa", "Controla la lupa de Windows", "🔍", "Esenciales", Kind.GRID, listOf(
-            row(bc("Abrir lupa", cmd("mag", "op" to "start"), primary = true), bc("Cerrar", cmd("mag", "op" to "exit"))),
-            row(bc("Zoom −", cmd("mag", "op" to "out"), repeat = true), bc("Zoom +", cmd("mag", "op" to "in"), primary = true, repeat = true)),
-            title("Mover"),
-            row(Btn("", null), bc("▲", cmd("mag", "op" to "up"), repeat = true), Btn("", null)),
-            row(bc("◀", cmd("mag", "op" to "left"), repeat = true), bc("Win", cmd("mag", "op" to "win")), bc("▶", cmd("mag", "op" to "right"), repeat = true)),
-            row(Btn("", null), bc("▼", cmd("mag", "op" to "down"), repeat = true), Btn("", null)),
-            title("Modo"),
-            row(bc("Completa", cmd("mag", "op" to "full")), bc("Lente", cmd("mag", "op" to "lens")), bc("Acoplada", cmd("mag", "op" to "dock"))),
-            row(bc("Invertir colores", cmd("mag", "op" to "invert"))),
+            row(bc("🔍−\nAlejar", cmd("mag", "op" to "out"), repeat = true), bc("▲", cmd("mag", "op" to "up"), repeat = true), bc("🔍+\nAcercar", cmd("mag", "op" to "in"), primary = true, repeat = true)),
+            row(bc("◀", cmd("mag", "op" to "left"), repeat = true), bc("⊞\nAbrir lupa", cmd("mag", "op" to "start"), primary = true), bc("▶", cmd("mag", "op" to "right"), repeat = true)),
+            row(bc("◐\nInvertir", cmd("mag", "op" to "invert")), bc("▼", cmd("mag", "op" to "down"), repeat = true), bc("✕\nCerrar", cmd("mag", "op" to "exit"))),
+            row(bc("Completa", cmd("mag", "op" to "full")), bc("Acoplada", cmd("mag", "op" to "dock")), bc("Lente", cmd("mag", "op" to "lens"))),
         ))
         add("volume", "Volumen", "Barra de volumen exacta y silencio", "🔊", "Esenciales", Kind.VOLUME)
         add("keyboard", "Teclado", "Teclado del celular con Ctrl, Alt, Shift y Win", "⌨", "Esenciales", Kind.KEYBOARD)
@@ -344,4 +339,9 @@ object Remotes {
     }
 
     val categories = listOf("Esenciales", "Sistema", "Entrada", "Presentaciones", "Reproductores", "Streaming web", "Navegadores", "Programas", "Personalizados")
+    val categoryIcons = mapOf("Esenciales" to "⭐", "Sistema" to "🛠", "Entrada" to "⌨", "Presentaciones" to "📊", "Reproductores" to "🎬",
+        "Streaming web" to "📺", "Navegadores" to "🌐", "Programas" to "🧩", "Personalizados" to "✏")
+
+    /** Mandos que se muestran como mosaicos que llenan la pantalla. */
+    val tiled = setOf("media", "magnifier")
 }

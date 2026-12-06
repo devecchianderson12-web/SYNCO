@@ -91,6 +91,31 @@ object Conn {
         connect(sv); return true
     }
 
+    private var lastFind = 0L
+
+    /**
+     * Busca la PC en la red y se conecta sola: sin PIN ni configuración.
+     * Si la PC conocida cambió de IP, la vuelve a encontrar por su id.
+     */
+    fun autoFind(force: Boolean = false) {
+        if (state == State.ON) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastFind < 8000) return
+        lastFind = now
+        Thread({
+            val found = Discovery.search()
+            main.post {
+                if (state == State.ON || found.isEmpty()) return@post
+                val saved = Prefs.servers
+                val last = Prefs.lastServer
+                val pick = found.firstOrNull { it.id == last || it.host == last }
+                    ?: found.firstOrNull { f -> saved.any { it.id == f.id } }
+                    ?: if (saved.none { s -> found.any { it.id == s.id } }) found.first() else null
+                if (pick != null && (state == State.OFF || server?.host != pick.host)) connect(pick)
+            }
+        }, "busqueda").start()
+    }
+
     fun disconnect(keepWanted: Boolean = false) {
         if (!keepWanted) wanted = false
         gen++
@@ -205,7 +230,10 @@ object Conn {
             if (my != gen) return
             setState(State.OFF, "No se pudo conectar con ${sv.name.ifEmpty { sv.host }}")
             // Reintento suave mientras la app lo necesite.
-            if (wanted) main.postDelayed({ if (my == gen && wanted && state == State.OFF) connect(sv) }, 2500)
+            if (wanted) {
+                main.post { autoFind() }
+                main.postDelayed({ if (my == gen && wanted && state == State.OFF) connect(sv) }, 2500)
+            }
         }
     }
 

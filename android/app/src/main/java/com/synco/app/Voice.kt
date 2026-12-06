@@ -66,3 +66,29 @@ object Voice {
         return null
     }
 }
+
+/** Dictado por voz compartido por la pantalla principal y los mandos. */
+const val VOICE_REQ = 41
+
+fun android.app.Activity.startVoice() {
+    val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "es-AR")
+        .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Decí una orden: «pausa», «subí el volumen», «abrí chrome»…")
+    try { startActivityForResult(i, VOICE_REQ) } catch (_: Exception) {
+        android.widget.Toast.makeText(this, "Este celular no tiene reconocimiento de voz", android.widget.Toast.LENGTH_LONG).show()
+    }
+}
+
+/** Devuelve true si el resultado era del dictado. */
+fun android.app.Activity.handleVoice(req: Int, res: Int, data: android.content.Intent?): Boolean {
+    if (req != VOICE_REQ) return false
+    if (res != android.app.Activity.RESULT_OK) return true
+    val heard = data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS) ?: return true
+    val r = heard.firstNotNullOfOrNull { Voice.parse(it) }
+    if (r == null) { android.widget.Toast.makeText(this, "No entendí «${heard.firstOrNull()}»", android.widget.Toast.LENGTH_LONG).show(); return true }
+    r.openRemote?.let { startActivity(android.content.Intent(this, RemoteActivity::class.java).putExtra("id", it)) }
+    r.cmd?.let { Actions.fire(this, it) }
+    android.widget.Toast.makeText(this, r.text, android.widget.Toast.LENGTH_SHORT).show()
+    return true
+}

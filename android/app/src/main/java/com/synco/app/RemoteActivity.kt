@@ -32,7 +32,8 @@ import org.json.JSONObject
 class RemoteActivity : Activity() {
     private lateinit var remote: Remote
     private lateinit var body: FrameLayout
-    private lateinit var status: TextView
+    private lateinit var banner: TextView
+    private lateinit var typer: EditText
     private val msgL: (JSONObject) -> Unit = { onMsg(it) }
     private val stateL: () -> Unit = { paintStatus() }
     private var onMessage: ((JSONObject) -> Unit)? = null
@@ -47,13 +48,26 @@ class RemoteActivity : Activity() {
         val id = intent.getStringExtra("id") ?: "basic"
         if (id == "nfc") { nfcWriter(); return }
         remote = Remotes.byId(id) ?: Remotes.all.first()
-        Prefs.touchRecent(remote.id)
+        window.statusBarColor = Pal.surface; window.navigationBarColor = Pal.surface
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         val root = column().apply { setBackgroundColor(Pal.bg) }
-        root.add(toolbar(remote.name, { finish() }, "⋮" to { menu() }))
-        status = label("", 13f, Pal.muted).apply { setPadding(dp(20), 0, dp(20), dp(4)) }
-        root.add(status)
+        root.add(appBar("☰", { openMenuDrawer() }, remote.name, listOf("⧉" to { switchRemote() }, "⋮" to { menu() })))
+        banner = connBanner { Conn.server?.let { Conn.connect(it) } ?: Conn.autoFind(force = true) }
+        root.add(banner)
         body = FrameLayout(this)
         root.add(body, h = 0, weight = 1f)
+        // Barra inferior: teclado, mouse, multimedia, pantalla y voz, siempre a mano.
+        typer = typingField({ k -> Conn.send("k", "k" to k) }, { false })
+        val bottom = FrameLayout(this)
+        bottom.addView(typer, FrameLayout.LayoutParams(1, 1))
+        bottom.addView(bottomBar(listOf(
+            Triple("⌨", false) { toggleKeyboard() },
+            Triple("🖱", remote.id == "basic") { go("basic") },
+            Triple("🎵", remote.id == "media") { go("media") },
+            Triple("🖥", remote.id == "screen") { go("screen") },
+            Triple("🎙", false) { startVoice() },
+        )), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.add(bottom)
         setContentView(root)
         Conn.onMessage(msgL); Conn.onState(stateL)
         if (!Conn.connected && Conn.state != Conn.State.CONNECTING) Conn.connectLast()
@@ -69,14 +83,41 @@ class RemoteActivity : Activity() {
     override fun onPause() { super.onPause(); stopNfc() }
 
     private fun paintStatus() {
-        if (!::status.isInitialized) return
-        status.text = when (Conn.state) {
-            Conn.State.ON -> "● ${Conn.server?.name}"
-            Conn.State.CONNECTING -> "○ Conectando…"
-            Conn.State.NEED_PIN -> "🔑 Falta el PIN: volvé a la pantalla principal"
-            Conn.State.OFF -> "○ Sin conexión · tocá ⋮ para reconectar"
-        }
-        status.setTextColor(if (Conn.connected) Pal.accent else Pal.muted)
+        if (!::banner.isInitialized) return
+        banner.paintConn()
+        if (Conn.state == Conn.State.OFF) Conn.autoFind()
+    }
+
+    /** Abre otro mando sin apilar pantallas. */
+    private fun go(id: String) {
+        if (id == remote.id) return
+        startActivity(Intent(this, RemoteActivity::class.java).putExtra("id", id))
+        overridePendingTransition(0, 0); finish()
+    }
+
+    private fun openMenuDrawer() {
+        startActivity(Intent(this, MainActivity::class.java).putExtra("drawer", true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        finish()
+    }
+
+    /** Cambio rápido entre los mandos de la lista. */
+    private fun switchRemote() {
+        val all = Remotes.all + Remotes.custom()
+        val l = Prefs.selected.mapNotNull { id -> all.firstOrNull { it.id == id } }
+        if (l.isEmpty()) return
+        choose("Cambiar de mando", l.map { (if (it.id == remote.id) "◉  " else "${it.icon}  ") + it.name }) { i -> go(l[i].id) }
+    }
+
+    private fun toggleKeyboard() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        if (typer.hasFocus()) { typer.clearFocus(); imm.hideSoftInputFromWindow(typer.windowToken, 0) }
+        else { typer.requestFocus(); imm.showSoftInput(typer, InputMethodManager.SHOW_IMPLICIT) }
+    }
+
+    @Deprecated("Uso simple de resultados")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        handleVoice(req, res, data)
     }
 
     private fun onMsg(o: JSONObject) {
@@ -93,13 +134,16 @@ class RemoteActivity : Activity() {
     }
 
     private fun menu() {
-        val opts = mutableListOf("Reconectar", if (remote.id in Prefs.favorites) "Quitar de favoritos" else "Agregar a favoritos",
+        val opts = mutableListOf("Reconectar", if (Prefs.isSelected(remote.id)) "Quitar de Mandos" else "Agregar a Mandos",
             "Crear atajo en el inicio", "Escribir en etiqueta NFC")
+        if (remote.kind == Kind.SCREEN) opts.add(0, "Calidad de imagen")
         choose(remote.name, opts) { i ->
             when (opts[i]) {
-                "Reconectar" -> Conn.server?.let { Conn.connect(it) } ?: Conn.connectLast()
-                "Agregar a favoritos" -> Prefs.favorites = Prefs.favorites + remote.id
-                "Quitar de favoritos" -> Prefs.favorites = Prefs.favorites - remote.id
+                "Reconectar" -> Conn.server?.let { Conn.connect(it) } ?: Conn.autoFind(force = true)
+                "Agregar a Mandos", "Quitar de Mandos" -> Prefs.toggleSelected(remote.id)
+                "Calidad de imagen" -> choose("Calidad", listOf("Rápida (baja)", "Normal", "Alta", "Máxima")) { q ->
+                    Prefs.screenQuality = intArrayOf(35, 55, 75, 90)[q]; Prefs.screenWidth = intArrayOf(960, 1280, 1600, 1920)[q]
+                }
                 "Crear atajo en el inicio" -> Shortcuts.pinRemote(this, remote)
                 "Escribir en etiqueta NFC" -> startNfc(LinkActivity.remoteUri(remote.id))
             }
@@ -121,8 +165,40 @@ class RemoteActivity : Activity() {
         Kind.RUN -> runPanel()
         Kind.CUSTOM_RUN -> commandPanel()
         Kind.POWER -> powerPanel()
-        Kind.GRID, Kind.CUSTOM -> gridPanel(remote.rows)
+        Kind.GRID, Kind.CUSTOM -> if (remote.id in Remotes.tiled) tilePanel(remote.rows) else gridPanel(remote.rows)
     }
+
+    // ---------- Mosaicos que llenan la pantalla (multimedia, lupa, energía) ----------
+    private fun tileButton(text: String, kind: Int = 0): TextView = TextView(this).apply {
+        this.text = text; gravity = Gravity.CENTER; textSize = if (text.length <= 2) 30f else 16f
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        val bg = when (kind) { 1 -> Pal.accent; 2 -> Pal.danger; else -> Pal.surface2 }
+        setTextColor(when (kind) { 1 -> Pal.onAccent; 2 -> android.graphics.Color.parseColor("#2A0707"); else -> Pal.text })
+        val r = dp(18).toFloat()
+        background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(if (kind == 0) Pal.line else Pal.accentPressed),
+            rounded(bg, r), rounded(android.graphics.Color.WHITE, r))
+        isClickable = true; isFocusable = true
+    }
+
+    private fun tileGrid(rows: List<List<View>>): View {
+        val col = column().apply { setPadding(dp(6), dp(6), dp(6), dp(6)) }
+        for (r in rows) {
+            val line = row()
+            r.forEach { line.add(it, 0, ViewGroup.LayoutParams.MATCH_PARENT, 1f, margin = 3) }
+            col.add(line, h = 0, weight = 1f)
+        }
+        return col
+    }
+
+    private fun tilePanel(rows: List<Row>): View = tileGrid(rows.filter { it.title == null }.map { r ->
+        r.buttons.map { bt ->
+            val v = tileButton(bt.label, if (bt.primary) 1 else 0)
+            if (bt.cmd == null) v.isClickable = false
+            else if (bt.repeat) v.repeatWhileHeld { send(bt.cmd) }
+            else v.setOnClickListener { vibrate(); send(bt.cmd) }
+            v
+        }
+    })
 
     // ---------- Cuadrícula de botones ----------
     private fun gridPanel(rows: List<Row>): View {
@@ -178,7 +254,6 @@ class RemoteActivity : Activity() {
             btns.add(l, 0, dp(60), 2f, margin = 4); btns.add(m, 0, dp(60), 1f, margin = 4); btns.add(r, 0, dp(60), 2f, margin = 4)
             col.add(btns, top = 6)
         }
-        col.add(keyboardPanel(false), top = 2)
         return col
     }
 
@@ -200,42 +275,9 @@ class RemoteActivity : Activity() {
                 mods.keys.forEach { mods[it] = false; paintMod(it) }
             } else Conn.send("k", "k" to k)
         }
-        val field = EditText(this).apply {
+        val field = typingField({ k -> sendKey(k) }, { anyMod() }).apply {
             setTextColor(Pal.text); setHintTextColor(Pal.muted); hint = "Tocá ⌨ y escribí: va directo a la PC"; textSize = 15f
             background = rounded(Pal.surface2, dp(16).toFloat(), dp(1), Pal.line); setPadding(dp(14), dp(10), dp(14), dp(10))
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            // Texto "centinela" para detectar el borrado aunque el campo parezca vacío.
-            setText(" "); setSelection(1)
-        }
-        var guard = false
-        field.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (guard || s == null) return
-                if (count > 0) {
-                    val added = s.subSequence(start, start + count).toString()
-                    val typed = if (before > 0 && before <= added.length) added.substring(before) else added
-                    for (bk in 0 until (if (before > count) before - count else 0)) Conn.send("k", "k" to "BACK")
-                    if (typed.isNotEmpty()) {
-                        if (anyMod() && typed.length == 1 && typed[0].isLetterOrDigit()) sendKey(typed.uppercase())
-                        else Conn.send("txt", "s" to typed)
-                    }
-                } else if (before > 0) repeat(before) { Conn.send("k", "k" to "BACK") }
-            }
-            override fun afterTextChanged(s: Editable?) {
-                if (guard) return
-                if (s == null || s.length != 1 || s[0] != ' ') { guard = true; field.setText(" "); field.setSelection(1); guard = false }
-            }
-        })
-        field.setOnEditorActionListener { _, _, _ -> Conn.send("k", "k" to "ENTER"); true }
-        field.setOnKeyListener { _, code, e ->
-            if (e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-            when (code) {
-                KeyEvent.KEYCODE_DEL -> { Conn.send("k", "k" to "BACK"); true }
-                KeyEvent.KEYCODE_ENTER -> { Conn.send("k", "k" to "ENTER"); true }
-                else -> false
-            }
         }
         val top = row().apply { gravity = Gravity.CENTER_VERTICAL }
         top.add(field, 0, dp(52), 1f, margin = 4)
@@ -278,10 +320,52 @@ class RemoteActivity : Activity() {
         return col
     }
 
+    /**
+     * Campo invisible que recibe lo que se escribe con el teclado del celular y lo manda a la PC.
+     * Usa un texto «centinela» para detectar el borrado aunque el campo parezca vacío.
+     */
+    private fun typingField(sendKey: (String) -> Unit, anyMod: () -> Boolean): EditText {
+        val f = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setText(" "); setSelection(1)
+        }
+        var guard = false
+        f.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                if (guard || s == null) return
+                if (count > 0) {
+                    val added = s.subSequence(start, start + count).toString()
+                    val typed = if (before > 0 && before <= added.length) added.substring(before) else added
+                    for (bk in 0 until (if (before > count) before - count else 0)) Conn.send("k", "k" to "BACK")
+                    if (typed.isNotEmpty()) {
+                        if (anyMod() && typed.length == 1 && typed[0].isLetterOrDigit()) sendKey(typed.uppercase())
+                        else Conn.send("txt", "s" to typed)
+                    }
+                } else if (before > 0) repeat(before) { Conn.send("k", "k" to "BACK") }
+            }
+            override fun afterTextChanged(s: Editable?) {
+                if (guard) return
+                if (s == null || s.length != 1 || s[0] != ' ') { guard = true; f.setText(" "); f.setSelection(1); guard = false }
+            }
+        })
+        f.setOnEditorActionListener { _, _, _ -> Conn.send("k", "k" to "ENTER"); true }
+        f.setOnKeyListener { _, code, e ->
+            if (e.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            when (code) {
+                KeyEvent.KEYCODE_DEL -> { Conn.send("k", "k" to "BACK"); true }
+                KeyEvent.KEYCODE_ENTER -> { Conn.send("k", "k" to "ENTER"); true }
+                else -> false
+            }
+        }
+        return f
+    }
+
     // ---------- Pantalla remota ----------
     private fun screenPanel(): View {
-        val col = column().apply { setPadding(dp(10), dp(4), dp(10), dp(10)) }
-        val view = ScreenView(this)
+        val frame = FrameLayout(this)
+        val view = ScreenView(this).apply { alignTop = true }
         var mon = 0; var monitors = 1; var running = true; var waiting = false
         var lastAsk = 0L
         fun ask() {
@@ -289,22 +373,17 @@ class RemoteActivity : Activity() {
             waiting = true; lastAsk = System.currentTimeMillis()
             Conn.send("scr", "mon" to mon, "w" to Prefs.screenWidth, "q" to Prefs.screenQuality)
         }
-        val info = label("", 13f, Pal.muted)
-        val ctrl = row()
-        val monBtn = button("Monitor 1", size = 14f) { mon = (mon + 1) % monitors; ask() }
-        ctrl.add(monBtn, 0, dp(48), 1f, margin = 3)
-        ctrl.add(button("Calidad", size = 14f) {
-            choose("Calidad", listOf("Rápida (baja)", "Normal", "Alta", "Máxima")) { i ->
-                Prefs.screenQuality = intArrayOf(35, 55, 75, 90)[i]; Prefs.screenWidth = intArrayOf(960, 1280, 1600, 1920)[i]
-            }
-        }, 0, dp(48), 1f, margin = 3)
-        ctrl.add(button("⌨", size = 16f) {
-            val f = EditText(this); f.setTextColor(Pal.text)
-            dialog("Escribir en la PC", f, "Enviar", { Conn.send("txt", "s" to f.text.toString()) })
-        }, dp(56), dp(48), margin = 3)
-        col.add(ctrl)
-        col.add(view, h = 0, weight = 1f, top = 6)
-        col.add(info, top = 4)
+        frame.fill(view)
+        fun small(glyph: String, act: () -> Unit) = flatButton(glyph, 18f, Pal.text, act).apply { background = rounded(Pal.surface2, dp(12).toFloat(), dp(1), Pal.line) }
+        val monBtn = small("🖵") {
+            choose("Monitor", (1..monitors).map { (if (it - 1 == mon) "◉  " else "○  ") + "Monitor #$it" }) { i -> mon = i; ask() }
+        }
+        frame.addView(monBtn, FrameLayout.LayoutParams(dp(44), dp(40), Gravity.END or Gravity.TOP).apply { setMargins(0, dp(8), dp(8), 0) })
+        val zoom = row()
+        zoom.add(small("−") { view.zoomBy(1 / 1.5f) }, dp(44), dp(40), margin = 3)
+        zoom.add(small("+") { view.zoomBy(1.5f) }, dp(44), dp(40), margin = 3)
+        frame.addView(zoom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.BOTTOM).apply { setMargins(0, 0, dp(6), dp(6)) })
+        Toast.makeText(this, "Tocá = clic · mantené = clic derecho · 2 dedos = zoom", Toast.LENGTH_SHORT).show()
         view.onTap = { fx, fy, right ->
             Conn.send("mabs", "mon" to mon, "fx" to fx, "fy" to fy)
             Conn.send("mc", "b" to if (right) "r" else "l")
@@ -318,10 +397,9 @@ class RemoteActivity : Activity() {
             if (o.optString("t") == "scr") {
                 waiting = false
                 monitors = o.optInt("n", 1); mon = o.optInt("mon")
-                monBtn.text = if (monitors > 1) "Monitor ${mon + 1}/$monitors" else "Monitor 1"
+                monBtn.visibility = if (monitors > 1) View.VISIBLE else View.GONE
                 val bytes = Crypto.unb64(o.optString("img"))
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { view.setFrame(it) }
-                info.text = "${o.optInt("sw")}×${o.optInt("sh")} · tocá = clic · mantené = clic derecho · 2 dedos = zoom"
                 view.postDelayed({ ask() }, 30)
             }
         }
@@ -332,7 +410,7 @@ class RemoteActivity : Activity() {
         } }
         view.post(watchdog)
         onLeave = { running = false }
-        return col
+        return frame
     }
 
     // ---------- Archivos ----------
@@ -558,36 +636,26 @@ class RemoteActivity : Activity() {
 
     // ---------- Energía ----------
     private fun powerPanel(): View {
-        val col = column().apply { setPadding(dp(14), dp(6), dp(14), dp(14)) }
         fun confirm(title: String, op: String) = dialog("¿$title?", label("Se aplica en la PC ahora mismo.", 14f, Pal.muted), title, { Conn.send("pwr", "op" to op) })
-        val r1 = row()
-        r1.add(button("⏻ Apagar", true) { confirm("Apagar", "shutdown") }, 0, dp(64), 1f, margin = 4)
-        r1.add(button("↻ Reiniciar", true) { confirm("Reiniciar", "restart") }, 0, dp(64), 1f, margin = 4)
-        col.add(r1)
-        val r2 = row()
-        r2.add(button("🌙 Suspender") { Conn.send("pwr", "op" to "sleep") }, 0, dp(64), 1f, margin = 4)
-        r2.add(button("💤 Hibernar") { Conn.send("pwr", "op" to "hibernate") }, 0, dp(64), 1f, margin = 4)
-        col.add(r2)
-        val r3 = row()
-        r3.add(button("🔒 Bloquear") { Conn.send("pwr", "op" to "lock") }, 0, dp(64), 1f, margin = 4)
-        r3.add(button("🚪 Cerrar sesión") { confirm("Cerrar sesión", "logoff") }, 0, dp(64), 1f, margin = 4)
-        col.add(r3)
-        val r4 = row()
-        r4.add(button("🖵 Apagar pantalla") { Conn.send("pwr", "op" to "monoff") }, 0, dp(64), 1f, margin = 4)
-        r4.add(button("✋ Cancelar apagado") { Conn.send("pwr", "op" to "abort") }, 0, dp(64), 1f, margin = 4)
-        col.add(r4)
-        col.add(label("Apagar con temporizador", 14f, Pal.muted, true).apply { setPadding(dp(6), 0, 0, 0) }, top = 14)
-        val r5 = row()
-        listOf(15, 30, 60, 120).forEach { m -> r5.add(button("$m min", size = 14f) { Conn.send("pwr", "op" to "timer", "s" to m * 60); Toast.makeText(this, "La PC se apaga en $m minutos", Toast.LENGTH_SHORT).show() }, 0, dp(52), 1f, margin = 3) }
-        col.add(r5)
-        col.add(label("Encender a distancia", 14f, Pal.muted, true).apply { setPadding(dp(6), 0, 0, 0) }, top = 14)
-        col.add(button("⚡ Encender PC (Wake on LAN)", true) {
+        fun t(text: String, kind: Int = 0, act: () -> Unit) = tileButton(text, kind).apply { setOnClickListener { vibrate(); act() } }
+        fun wol() {
             val s = Prefs.servers.firstOrNull { it.id == Conn.server?.id || it.id == Prefs.lastServer } ?: Prefs.servers.firstOrNull()
-            if (s == null) { Toast.makeText(this, "Primero conectate una vez a la PC", Toast.LENGTH_LONG).show(); return@button }
+            if (s == null) { Toast.makeText(this, "Primero conectate una vez a la PC", Toast.LENGTH_LONG).show(); return }
             Thread { val ok = Wol.wake(s); runOnUiThread { Toast.makeText(this, if (ok) "Señal enviada a ${s.name}" else "Falta la MAC de ${s.name}", Toast.LENGTH_LONG).show() } }.start()
-        }, top = 6)
-        col.add(label("Para que funcione, activá «Wake on LAN» en la BIOS y en la placa de red de la PC.", 13f, Pal.muted).apply { setPadding(dp(6), dp(6), 0, 0) })
-        return scroll(col)
+        }
+        return tileGrid(listOf(
+            listOf(t("↻\nReiniciar", 2) { confirm("Reiniciar", "restart") }, t("⏻\nApagar", 2) { confirm("Apagar", "shutdown") }),
+            listOf(t("🚪\nCerrar sesión") { confirm("Cerrar sesión", "logoff") }, t("🔒\nBloquear") { Conn.send("pwr", "op" to "lock") }),
+            listOf(t("🌙\nSuspender") { Conn.send("pwr", "op" to "sleep") }, t("⚡\nEncender (Wake on LAN)", 1) { wol() }),
+            listOf(t("💤\nHibernar") { Conn.send("pwr", "op" to "hibernate") }, t("✋\nCancelar apagado") { Conn.send("pwr", "op" to "abort") }),
+            listOf(t("🖵\nApagar pantalla") { Conn.send("pwr", "op" to "monoff") }, t("⏲\nApagar en…") {
+                val mins = listOf(15, 30, 60, 120)
+                choose("Apagar la PC en", mins.map { "$it minutos" }) { i ->
+                    Conn.send("pwr", "op" to "timer", "s" to mins[i] * 60)
+                    Toast.makeText(this, "La PC se apaga en ${mins[i]} minutos", Toast.LENGTH_SHORT).show()
+                }
+            }),
+        ))
     }
 
     private fun whenConnected(f: () -> Unit) {

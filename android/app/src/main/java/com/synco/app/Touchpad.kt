@@ -129,8 +129,18 @@ class Touchpad(ctx: Context) : View(ctx) {
         c.drawRoundRect(rect, dp(24).toFloat(), dp(24).toFloat(), paint)
         paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1).toFloat(); paint.color = Pal.line
         c.drawRoundRect(rect, dp(24).toFloat(), dp(24).toFloat(), paint)
-        paint.style = Paint.Style.FILL; paint.color = Pal.muted; paint.textSize = dp(13).toFloat(); paint.textAlign = Paint.Align.CENTER
-        val tip = if (Prefs.multiTouch) "1 dedo: mover y clic · 2 dedos: clic derecho, rueda y zoom" else "Tocá para clic · mantené para clic derecho"
-        c.drawText(tip, width / 2f, height - dp(16).toFloat(), paint)
+        paint.style = Paint.Style.FILL; paint.color = Pal.muted; paint.textSize = dp(14).toFloat(); paint.textAlign = Paint.Align.CENTER
+        val tips = if (Prefs.multiTouch) listOf(
+            "Deslizá un dedo para mover el puntero.",
+            "Tocá con un dedo para hacer clic.",
+            "Tocá con dos dedos para clic derecho.",
+            "Arrastrá con dos dedos para desplazar.",
+            "Pellizcá para acercar o alejar.",
+            "Doble toque y mové para arrastrar.",
+            "Tocá con tres dedos para clic del medio.",
+        ) else listOf("Tocá para hacer clic.", "Mantené apretado para clic derecho.")
+        val lh = dp(26).toFloat()
+        var y = height / 2f - lh * (tips.size - 1) / 2f
+        for (t in tips) { c.drawText(t, width / 2f, y, paint); y += lh }
     }
 }

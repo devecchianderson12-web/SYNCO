@@ -56,7 +56,7 @@ object Prefs {
     var pinchZoom: Boolean get() = b("pinch", true); set(v) = setB("pinch", v)
     var acceleration: Boolean get() = b("accel", true); set(v) = setB("accel", v)
     var tapToClick: Boolean get() = b("tap", true); set(v) = setB("tap", v)
-    var mouseButtons: Boolean get() = b("mbtn", true); set(v) = setB("mbtn", v)
+    var mouseButtons: Boolean get() = b("mbtn", false); set(v) = setB("mbtn", v)
     var sensitivity: Float get() = f("sens", 1.4f); set(v) = p.edit().putFloat("sens", v).apply()
     var scrollSensitivity: Float get() = f("ssens", 1.0f); set(v) = p.edit().putFloat("ssens", v).apply()
 
@@ -95,15 +95,12 @@ object Prefs {
         val e = p.edit(); p.all.keys.filter { it.startsWith("key_${id}_") }.forEach { e.remove(it) }; e.apply()
     }
 
-    // --- Mandos: favoritos, ocultos, orden, recientes y personalizados ---
-    var favorites: Set<String> get() = p.getStringSet("fav", setOf("basic", "media", "power", "screen", "magnifier"))!!.toSet()
-        set(v) = p.edit().putStringSet("fav", v).apply()
-    var hidden: Set<String> get() = p.getStringSet("hidden", emptySet())!!.toSet(); set(v) = p.edit().putStringSet("hidden", v).apply()
-    var recent: List<String>
-        get() = s("recent", "").split(",").filter { it.isNotBlank() }
-        set(v) = p.edit().putString("recent", v.take(6).joinToString(",")).apply()
-
-    fun touchRecent(id: String) { recent = listOf(id) + recent.filter { it != id } }
+    // --- Mandos elegidos para la pantalla principal (en orden) ---
+    var selected: List<String>
+        get() = s("sel", "basic,magnifier,media,power,screen").split(",").filter { it.isNotBlank() }
+        set(v) = p.edit().putString("sel", v.distinct().joinToString(",")).apply()
+    fun isSelected(id: String) = id in selected
+    fun toggleSelected(id: String) { selected = if (isSelected(id)) selected - id else selected + id }
 
     var customRemotes: JSONArray
         get() = try { JSONArray(s("custom", "[]")) } catch (_: Exception) { JSONArray() }

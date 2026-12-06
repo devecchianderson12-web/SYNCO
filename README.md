@@ -11,8 +11,9 @@ bordes redondeados y celeste con texto oscuro para que todo se lea bien.
 1. En la PC abrí **SYNCO-Receptor.exe**. Queda en la bandeja del sistema.
    La primera vez, si Windows pregunta por el firewall, permití **redes privadas**
    (o tocá «Permitir en el firewall» en la ventana del receptor).
-2. En el celular abrí **SYNCO** → pestaña **Equipos**: la PC aparece sola. Tocala y listo: conecta sin PIN.
-3. Elegí un mando en la pestaña **Mandos**.
+2. En el celular abrí **SYNCO**: encuentra la PC en la red y se conecta sola, sin PIN.
+3. En **Mandos** tocá un mando. Con **+** agregás o quitás mandos por categoría; con **☰** vas a Servidores, Preferencias, Widgets, Acciones rápidas y Estado.
+4. Dentro de un mando, la barra de abajo tiene teclado, mouse, multimedia, pantalla y voz; **⧉** cambia de mando.
 
 ## Funciones
 **Conexión:** búsqueda automática de PCs en la red, varias PCs guardadas, IP manual, reconexión automática,

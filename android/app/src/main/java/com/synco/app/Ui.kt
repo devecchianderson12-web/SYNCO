@@ -153,3 +153,80 @@ fun Context.toolbar(title: String, onBack: (() -> Unit)?, vararg actions: Pair<S
 }
 
 fun FrameLayout.fill(v: View) = addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+/** Botón plano para barras (ícono con ripple, sin fondo). */
+fun Context.flatButton(glyph: String, size: Float = 20f, color: Int = Pal.text, onClick: () -> Unit): TextView =
+    TextView(this).apply {
+        text = glyph; textSize = size; gravity = Gravity.CENTER; setTextColor(color)
+        background = RippleDrawable(ColorStateList.valueOf(Pal.line), null, rounded(Color.WHITE, dp(24).toFloat()))
+        isClickable = true; isFocusable = true
+        setOnClickListener { context.vibrate(); onClick() }
+    }
+
+/** Barra superior: botón a la izquierda (☰ o ‹), título y acciones a la derecha. */
+fun Context.appBar(lead: String, onLead: () -> Unit, title: String, actions: List<Pair<String, () -> Unit>> = emptyList()): LinearLayout {
+    val bar = row().apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(6), dp(6), dp(6)); setBackgroundColor(Pal.surface) }
+    bar.add(flatButton(lead, 22f) { onLead() }, dp(52), dp(52))
+    bar.add(label(title, 20f, Pal.text, true).apply { setPadding(dp(10), 0, 0, 0); maxLines = 1; tag = "title" }, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    for ((g, a) in actions) bar.add(flatButton(g, 20f) { a() }, dp(52), dp(52))
+    return bar
+}
+
+/** Cartel de conexión: aparece solo cuando no hay conexión con la PC. */
+fun Context.connBanner(onClick: () -> Unit): TextView = label("", 14f, Pal.text, true).apply {
+    setPadding(dp(16), dp(10), dp(16), dp(10)); visibility = View.GONE
+    isClickable = true; setOnClickListener { onClick() }
+}
+
+fun TextView.paintConn() {
+    val name = Conn.server?.let { it.name.ifEmpty { it.host } }
+    val (txt, bg, fg) = when (Conn.state) {
+        Conn.State.ON -> { visibility = View.GONE; return }
+        Conn.State.CONNECTING -> Triple("Conectando con ${name ?: "la PC"}…", Pal.accent, Pal.onAccent)
+        Conn.State.NEED_PIN -> Triple("${name ?: "La PC"} pide un PIN. Tocá para escribirlo.", Pal.danger, Color.parseColor("#2A0707"))
+        Conn.State.OFF -> if (name != null) Triple("$name: problema de conexión por Wi-Fi. Reintentando…", Pal.danger, Color.parseColor("#2A0707"))
+            else Triple("Buscando tu PC en la red… Abrí SYNCO Receptor en la PC.", Pal.surface2, Pal.text)
+    }
+    text = txt; setBackgroundColor(bg); setTextColor(fg); visibility = View.VISIBLE
+}
+
+/** Barra inferior con íconos. */
+fun Context.bottomBar(items: List<Triple<String, Boolean, () -> Unit>>): LinearLayout {
+    val bar = row().apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Pal.surface); setPadding(dp(6), dp(4), dp(6), dp(4)) }
+    for ((g, on, a) in items) bar.add(flatButton(g, 20f, if (on) Pal.accent else Pal.muted, a), 0, dp(52), 1f)
+    return bar
+}
+
+/** Barra inferior con botones de texto (Seleccionar todo, Volver…). */
+fun Context.textBar(items: List<Pair<String, () -> Unit>>): LinearLayout {
+    val bar = row().apply { gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Pal.surface); setPadding(dp(6), dp(4), dp(6), dp(4)) }
+    for ((t, a) in items) bar.add(flatButton(t, 15f, Pal.accent, a).apply { typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }, 0, dp(52), 1f)
+    return bar
+}
+
+/** Ubica vistas en una cuadrícula de [cols] columnas. */
+fun Context.grid(items: List<View>, cols: Int = 2, gap: Int = 4): LinearLayout {
+    val col = column()
+    items.chunked(cols).forEach { chunk ->
+        val r = row()
+        chunk.forEach { r.add(it, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, margin = gap) }
+        repeat(cols - chunk.size) { r.add(View(this), 0, 1, 1f, margin = gap) }
+        col.add(r)
+    }
+    return col
+}
+
+/** Mosaico de catálogo: ícono grande, nombre y descripción. on = elegido (celeste con texto oscuro). */
+fun Context.tile(icon: String, name: String, desc: String?, on: Boolean = false, onClick: () -> Unit): LinearLayout =
+    column().apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(dp(12), dp(16), dp(12), dp(14))
+        val r = dp(20).toFloat()
+        background = RippleDrawable(ColorStateList.valueOf(if (on) Pal.accentPressed else Pal.line),
+            rounded(if (on) Pal.accent else Pal.surface, r, if (on) 0 else dp(1), Pal.line), rounded(Color.WHITE, r))
+        add(label(icon, 32f, if (on) Pal.onAccent else Pal.text).apply { gravity = Gravity.CENTER }, ViewGroup.LayoutParams.WRAP_CONTENT)
+        add(label(name, 15f, if (on) Pal.onAccent else Pal.text, true).apply { gravity = Gravity.CENTER; maxLines = 2 }, top = 8)
+        if (desc != null) add(label(desc, 12f, if (on) Pal.onAccent else Pal.muted).apply { gravity = Gravity.CENTER; maxLines = 2 }, top = 2)
+        isClickable = true; isFocusable = true
+        setOnClickListener { context.vibrate(); onClick() }
+    }
