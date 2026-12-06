@@ -12,7 +12,8 @@ namespace SYNCO
         public string Id;
         public string Name;
         public string Pin;
-        public bool RequirePin = true;
+        public bool RequirePin = false;   // Por defecto conecta solo con detectar la PC; el PIN es opcional.
+        public int Schema;
         public string Salt;
         public bool StartMinimized = true;
 
@@ -28,6 +29,7 @@ namespace SYNCO
             if (string.IsNullOrEmpty(c.Id)) { c.Id = Guid.NewGuid().ToString("N").Substring(0, 12); dirty = true; }
             if (string.IsNullOrEmpty(c.Name)) { c.Name = Environment.MachineName; dirty = true; }
             if (string.IsNullOrEmpty(c.Pin)) { c.Pin = NewPin(); dirty = true; }
+            if (c.Schema < 2) { c.RequirePin = false; c.Schema = 2; dirty = true; }   // configs viejas: sin PIN
             if (string.IsNullOrEmpty(c.Salt)) { c.Salt = Convert.ToBase64String(Channel.Rand(16)); dirty = true; }
             if (dirty) c.Save();
             return c;

@@ -8,15 +8,15 @@ bordes redondeados y celeste con texto oscuro para que todo se lea bien.
 - **`PROTOCOLO.md`** — cómo se hablan (descubrimiento, cifrado y órdenes).
 
 ## Cómo se usa
-1. En la PC abrí **SYNCO-Receptor.exe**. Queda en la bandeja del sistema y muestra un **PIN**.
+1. En la PC abrí **SYNCO-Receptor.exe**. Queda en la bandeja del sistema.
    La primera vez, si Windows pregunta por el firewall, permití **redes privadas**
    (o tocá «Permitir en el firewall» en la ventana del receptor).
-2. En el celular abrí **SYNCO** → pestaña **Equipos**: la PC aparece sola. Tocala y escribí el PIN (solo la primera vez).
+2. En el celular abrí **SYNCO** → pestaña **Equipos**: la PC aparece sola. Tocala y listo: conecta sin PIN.
 3. Elegí un mando en la pestaña **Mandos**.
 
 ## Funciones
 **Conexión:** búsqueda automática de PCs en la red, varias PCs guardadas, IP manual, reconexión automática,
-PIN + cifrado AES-256 con firma (se puede desactivar), bloqueo tras 5 PIN incorrectos, encendido a distancia
+PIN + cifrado AES-256 con firma opcional (apagado por defecto), bloqueo tras 5 PIN incorrectos, encendido a distancia
 (Wake on LAN y Wake on WAN).
 
 **Mandos incluidos:**

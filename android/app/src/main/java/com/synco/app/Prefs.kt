@@ -13,7 +13,7 @@ data class Server(
     var port: Int = 47921,
     var macs: List<String> = emptyList(),
     var wanHost: String = "",
-    var secure: Boolean = true,
+    var secure: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("host", host).put("port", port)
         .put("macs", JSONArray(macs)).put("wan", wanHost).put("secure", secure)
@@ -22,7 +22,7 @@ data class Server(
         fun from(o: JSONObject) = Server(
             o.optString("id"), o.optString("name"), o.optString("host"), o.optInt("port", 47921),
             o.optJSONArray("macs")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
-            o.optString("wan"), o.optBoolean("secure", true),
+            o.optString("wan"), o.optBoolean("secure", false),
         )
     }
 }

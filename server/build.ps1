@@ -17,7 +17,9 @@ using System.Reflection;
 
 New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
 $src = Get-ChildItem "$PSScriptRoot\src\*.cs" | ForEach-Object { $_.FullName }
+$ico = "$PSScriptRoot\src\synco.ico"
 & $csc /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /out:$Out `
+    /win32icon:$ico /resource:$ico,SYNCO.synco.ico `
     /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll `
     $src $gen
 if ($LASTEXITCODE -ne 0) { throw "Falló la compilación" }

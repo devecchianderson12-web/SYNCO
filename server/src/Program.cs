@@ -43,40 +43,12 @@ namespace SYNCO
             try { EmptyWorkingSet(Process.GetCurrentProcess().Handle); } catch { }
         }
 
-        public static Icon MakeIcon()
+        // Ícono oficial de SYNCO, incluido dentro del .exe (synco.ico). size = tamaño pedido (bandeja o ventana).
+        public static Icon MakeIcon(int size = 0)
         {
-            using (var bmp = new Bitmap(64, 64))
-            {
-                using (var g = Graphics.FromImage(bmp))
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Color.Transparent);
-                    using (var p = Theme.Round(new Rectangle(2, 2, 60, 60), 16))
-                    using (var b = new SolidBrush(Theme.Accent)) g.FillPath(b, p);
-                    // Ícono SYNCO: monitor + celular unidos por flechas de sincronización.
-                    using (var dark = new SolidBrush(Theme.OnAccent))
-                    using (var light = new SolidBrush(Theme.Accent))
-                    {
-                        using (var p = Theme.Round(new Rectangle(7, 12, 38, 28), 4)) g.FillPath(dark, p);   // monitor
-                        g.FillRectangle(light, 10, 15, 32, 22);                                           // pantalla
-                        g.FillRectangle(dark, 22, 40, 8, 5); g.FillRectangle(dark, 16, 45, 20, 3);        // pie
-                        using (var pen = new Pen(Theme.OnAccent, 2.6f))
-                        {
-                            pen.StartCap = LineCap.Round;
-                            pen.EndCap = LineCap.ArrowAnchor;
-                            g.DrawArc(pen, 18, 18, 16, 16, 200, 130);   // flecha superior
-                            g.DrawArc(pen, 18, 18, 16, 16, 20, 130);    // flecha inferior
-                        }
-                        using (var p = Theme.Round(new Rectangle(40, 24, 17, 30), 4))
-                        {
-                            g.FillPath(dark, p);
-                            using (var pen = new Pen(Theme.Accent, 2f)) g.DrawPath(pen, p);              // celular
-                        }
-                        g.FillRectangle(light, 43, 28, 11, 19);
-                        g.FillEllipse(light, 47, 49, 3, 3);
-                    }
-                }
-                return Icon.FromHandle(bmp.GetHicon());
-            }
+            if (size <= 0) size = SystemInformation.SmallIconSize.Width;
+            using (var s = typeof(Program).Assembly.GetManifestResourceStream("SYNCO.synco.ico"))
+                return new Icon(s, size, size);
         }
 
         public static void AddFirewallRule()

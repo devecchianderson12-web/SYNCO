@@ -18,7 +18,7 @@ namespace SYNCO
             Text = "SYNCO"; FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen;
             BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(440, 620); ShowInTaskbar = true;
             DoubleBuffered = true; Font = Theme.F(10f);
-            try { Icon = Program.AppIcon; } catch { }
+            try { Icon = Program.MakeIcon(SystemInformation.IconSize.Width); } catch { }
             Build();
             core.ClientsChanged += OnClients; core.Log += OnLog;
             FormClosed += (o, e) => { core.ClientsChanged -= OnClients; core.Log -= OnLog; };
@@ -67,7 +67,7 @@ namespace SYNCO
             var np = new RoundButton { Text = "Nuevo PIN", Primary = false, Size = new Size(120, 36), Location = new Point(w - 136, 46) };
             np.Click += (o, e) => { cfg.Pin = Config.NewPin(); cfg.Save(); ShowPin(); };
             pinCard.Controls.Add(np);
-            var tl = UiFactory.Label("Pedir PIN y cifrar la conexión", 10f, Theme.Text); tl.Location = new Point(16, 108); pinCard.Controls.Add(tl);
+            var tl = UiFactory.Label("Pedir PIN (opcional)", 10f, Theme.Text); tl.Location = new Point(16, 108); pinCard.Controls.Add(tl);
             var tg = new Toggle { On = cfg.RequirePin, Location = new Point(w - 62, 106) };
             tg.Changed += (o, e) => { cfg.RequirePin = tg.On; cfg.Save(); ShowPin(); };
             pinCard.Controls.Add(tg);

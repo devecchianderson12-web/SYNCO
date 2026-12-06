@@ -249,7 +249,7 @@ object Discovery {
                         val host = p.address.hostAddress ?: continue
                         // Preferir la dirección de la red común (no adaptadores virtuales).
                         if (!found.containsKey(id) || host.startsWith("192.168.") || host.startsWith("10."))
-                            found[id] = Server(id, o.optString("name"), host, o.optInt("port", 47921), macs, "", o.optBoolean("secure", true))
+                            found[id] = Server(id, o.optString("name"), host, o.optInt("port", 47921), macs, "", o.optBoolean("secure", false))
                     } catch (_: java.net.SocketTimeoutException) { }
                 }
             }
