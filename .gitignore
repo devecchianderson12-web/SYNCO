@@ -1,0 +1,6 @@
+server/dist/
+*.exe
+.gradle/
+build/
+.kotlin/
+local.properties

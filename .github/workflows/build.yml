@@ -1,0 +1,66 @@
+name: Compilar y publicar
+
+# Cada push a main compila el receptor de Windows y la app Android,
+# y publica el release SYNCOV<n> con los dos archivos (la app y el receptor se actualizan solos).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  receptor:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar SYNCO-Receptor.exe
+        shell: pwsh
+        run: ./server/build.ps1 -Version ${{ github.run_number }} -Out "$PWD/out/SYNCO-Receptor.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: receptor
+          path: out/SYNCO-Receptor.exe
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Compilar SYNCO.apk
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          for i in 1 2 3; do ./gradlew --no-daemon assembleRelease -PappVersion=${{ github.run_number }} && break; echo "Reintento en 60 s…"; sleep 60; done
+          cp app/build/outputs/apk/release/app-release.apk ../SYNCO.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: SYNCO.apk
+
+  release:
+    needs: [receptor, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publicar release SYNCOV${{ github.run_number }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: SYNCOV${{ github.run_number }}
+          name: SYNCOV${{ github.run_number }}
+          make_latest: true
+          body: |
+            - **SYNCO.apk**: instalalo en el celular.
+            - **SYNCO-Receptor.exe**: abrilo en la PC (queda en la bandeja del sistema).
+            Ambos tienen que estar en la misma red Wi-Fi.
+          files: |
+            dist/SYNCO.apk
+            dist/SYNCO-Receptor.exe
