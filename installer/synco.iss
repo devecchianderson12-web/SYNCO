@@ -7,7 +7,7 @@
   #define MyVersion "0"
 #endif
 #ifndef MyExe
-  #define MyExe "..\out\SYNCO-Receptor.exe"
+  #define MyExe "..\out\SYNCO-Portable.exe"
 #endif
 
 [Setup]
@@ -21,7 +21,7 @@ DefaultGroupName=SYNCO
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
-OutputBaseFilename=SYNCO-Instalador
+OutputBaseFilename=SYNCO
 SetupIconFile=..\server\src\synco.ico
 UninstallDisplayIcon={app}\SYNCO-Receptor.exe
 UninstallDisplayName=SYNCO Receptor

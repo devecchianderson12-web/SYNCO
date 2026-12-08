@@ -142,7 +142,7 @@ namespace SYNCO
                 int remote = m.Success ? int.Parse(m.Groups[1].Value) : 0, local;
                 int.TryParse(ServerCore.Version, out local);
                 if (remote <= local) return;
-                var url = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+SYNCO-Receptor\\.exe)\"").Groups[1].Value;
+                var url = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+SYNCO-Portable\\.exe)\"").Groups[1].Value;
                 if (url.Length == 0) return;
                 var ctx = SynchronizationContext.Current;
                 tray.ContextMenuStrip.BeginInvoke((Action)(() =>

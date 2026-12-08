@@ -8,7 +8,7 @@ bordes redondeados y celeste con texto oscuro para que todo se lea bien.
 - **`PROTOCOLO.md`** — cómo se hablan (descubrimiento, cifrado y órdenes).
 
 ## Cómo se usa
-1. En la PC abrí **SYNCO-Receptor.exe**. Queda en la bandeja del sistema.
+1. En la PC abrí **SYNCO-Portable.exe**. Queda en la bandeja del sistema.
    La primera vez, si Windows pregunta por el firewall, permití **redes privadas**
    (o tocá «Permitir en el firewall» en la ventana del receptor).
 2. En el celular abrí **SYNCO**: encuentra la PC en la red y se conecta sola, sin PIN.
@@ -60,6 +60,6 @@ celular. Revisa actualizaciones una vez al día.
 
 ## Compilar
 Lo hace GitHub solo con `.github/workflows/build.yml` en cada push a `main` y publica el release `SYNCOV<n>` con
-`SYNCO.apk` y `SYNCO-Receptor.exe`.
+`SYNCO.apk` y `SYNCO-Portable.exe`.
 - La firma de la app (`android/firma/synco.jks`) va incluida para que cada versión se instale encima de la anterior.
 - En la PC, a mano: `powershell -ExecutionPolicy Bypass -File server\build.ps1`.

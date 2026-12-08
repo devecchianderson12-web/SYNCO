@@ -1,6 +1,6 @@
 # Compila el receptor de Windows con el compilador de C# que ya trae Windows (.NET Framework 4.8).
-# Uso: powershell -ExecutionPolicy Bypass -File build.ps1 [-Version 7] [-Out ruta\SYNCO-Receptor.exe]
-param([int]$Version = 0, [string]$Out = "$PSScriptRoot\dist\SYNCO-Receptor.exe")
+# Uso: powershell -ExecutionPolicy Bypass -File build.ps1 [-Version 7] [-Out ruta\SYNCO-Portable.exe]
+param([int]$Version = 0, [string]$Out = "$PSScriptRoot\dist\SYNCO-Portable.exe")
 
 $ErrorActionPreference = "Stop"
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
