@@ -10,7 +10,7 @@ class Btn(val label: String, val cmd: JSONObject?, val span: Int = 1, val primar
 /** Fila de botones, o un separador con título (title != null). */
 class Row(val buttons: List<Btn>, val title: String? = null)
 
-enum class Kind { TOUCHPAD, KEYBOARD, SCREEN, FILES, TASKS, VOLUME, PERF, TEXT, CLIPBOARD, RUN, POWER, GRID, CUSTOM, CUSTOM_RUN }
+enum class Kind { MEDIA, TOUCHPAD, KEYBOARD, SCREEN, FILES, TASKS, VOLUME, PERF, TEXT, CLIPBOARD, RUN, POWER, GRID, CUSTOM, CUSTOM_RUN }
 
 class Remote(val id: String, val name: String, val desc: String, val icon: String, val cat: String,
              val kind: Kind, val rows: List<Row> = emptyList(), val proc: List<String> = emptyList())
@@ -32,12 +32,6 @@ fun row(vararg b: Btn) = Row(b.toList())
 fun title(t: String) = Row(emptyList(), t)
 
 object Remotes {
-    private val media = listOf(
-        row(b("🔉\nBajar", "VOLUME_DOWN", repeat = true), b("🔇\nSilencio", "VOLUME_MUTE"), b("🔊\nSubir", "VOLUME_UP", repeat = true)),
-        row(b("⏮\nAnterior", "MEDIA_PREV"), b("⏭\nSiguiente", "MEDIA_NEXT")),
-        row(b("⏹\nDetener", "MEDIA_STOP"), b("⏯\nReproducir / pausa", "MEDIA_PLAY_PAUSE", primary = true)),
-    )
-
     /** Mando de reproductor: los atajos se mandan a la ventana de ese programa. */
     private fun player(proc: List<String>, play: String, stop: String, prev: String, next: String,
                        back: String, fwd: String, vdown: String, vup: String, mute: String, full: String,
@@ -116,10 +110,10 @@ object Remotes {
             l.add(Remote(id, name, desc, icon, cat, kind, rows))
 
         // ---------- Esenciales ----------
-        add("basic", "Mouse y teclado", "Touchpad con gestos y teclado completo", "🖱", "Esenciales", Kind.TOUCHPAD)
-        add("media", "Multimedia", "Reproducir, pausar, pistas y volumen para cualquier programa", "🎵", "Esenciales", Kind.GRID, media)
+        add("basic", "Mouse y teclado", "Touchpad con gestos y teclado completo", "🖱️", "Esenciales", Kind.TOUCHPAD)
+        add("media", "Multimedia", "Reproducir, pausar, pistas y volumen para cualquier programa", "⏯️", "Esenciales", Kind.MEDIA)
         add("power", "Energía", "Apagar, reiniciar, suspender, bloquear y encender a distancia", "🔌", "Esenciales", Kind.POWER)
-        add("screen", "Pantalla", "Ver la pantalla de la PC y tocar para hacer clic", "🖥", "Esenciales", Kind.SCREEN)
+        add("screen", "Pantalla", "Ver la pantalla de la PC y tocar para hacer clic", "🖥️", "Esenciales", Kind.SCREEN)
         add("magnifier", "Lupa", "Controla la lupa de Windows", "🔍", "Esenciales", Kind.GRID, listOf(
             row(bc("🔍−\nAlejar", cmd("mag", "op" to "out"), repeat = true), bc("▲", cmd("mag", "op" to "up"), repeat = true), bc("🔍+\nAcercar", cmd("mag", "op" to "in"), primary = true, repeat = true)),
             row(bc("◀", cmd("mag", "op" to "left"), repeat = true), bc("⊞\nAbrir lupa", cmd("mag", "op" to "start"), primary = true), bc("▶", cmd("mag", "op" to "right"), repeat = true)),
@@ -127,15 +121,15 @@ object Remotes {
             row(bc("Completa", cmd("mag", "op" to "full")), bc("Acoplada", cmd("mag", "op" to "dock")), bc("Lente", cmd("mag", "op" to "lens"))),
         ))
         add("volume", "Volumen", "Barra de volumen exacta y silencio", "🔊", "Esenciales", Kind.VOLUME)
-        add("keyboard", "Teclado", "Teclado del celular con Ctrl, Alt, Shift y Win", "⌨", "Esenciales", Kind.KEYBOARD)
+        add("keyboard", "Teclado", "Teclado del celular con Ctrl, Alt, Shift y Win", "⌨️", "Esenciales", Kind.KEYBOARD)
 
         // ---------- Sistema ----------
         add("files", "Archivos", "Explorá las carpetas de la PC y abrí archivos", "📁", "Sistema", Kind.FILES)
         add("tasks", "Administrador de tareas", "Ver programas abiertos, traerlos al frente o cerrarlos", "📋", "Sistema", Kind.TASKS)
         add("perf", "Rendimiento", "CPU, memoria, discos y tiempo encendido", "📈", "Sistema", Kind.PERF)
         add("start", "Iniciar programas", "Abrí programas y carpetas de Windows", "🚀", "Sistema", Kind.RUN)
-        add("command", "Comandos", "Ejecutá comandos en la PC", "⌘", "Sistema", Kind.CUSTOM_RUN)
-        add("text", "Enviar texto", "Escribí en el celular y se tipea en la PC", "✉", "Sistema", Kind.TEXT)
+        add("command", "Comandos", "Ejecutá comandos en la PC", "💻", "Sistema", Kind.CUSTOM_RUN)
+        add("text", "Enviar texto", "Escribí en el celular y se tipea en la PC", "✉️", "Sistema", Kind.TEXT)
         add("clipboard", "Portapapeles", "Copiá y pegá entre el celular y la PC", "📎", "Sistema", Kind.CLIPBOARD)
         add("windows", "Windows", "Atajos de Windows: escritorio, ventanas, capturas", "🪟", "Sistema", Kind.GRID, listOf(
             row(b("Inicio", "WIN", primary = true), b("Escritorio", "WIN+D"), b("Explorador", "WIN+E")),
@@ -151,7 +145,7 @@ object Remotes {
             row(b("Ejecutar", "WIN+R"), b("Menú Win+X", "WIN+X"), b("Emojis", "WIN+PERIOD")),
             row(b("Administrador", "CTRL+SHIFT+ESC"), b("Bloquear", "WIN+L"), b("Proyectar", "WIN+P")),
         ))
-        add("monitor", "Monitor", "Apagar la pantalla y elegir cómo se usan los monitores", "🖥", "Sistema", Kind.GRID, listOf(
+        add("monitor", "Monitor", "Apagar la pantalla y elegir cómo se usan los monitores", "🌗", "Sistema", Kind.GRID, listOf(
             row(bc("Apagar pantalla", cmd("pwr", "op" to "monoff"), primary = true)),
             title("Proyectar"),
             row(bc("Solo PC", cmd("run", "cmd" to "DisplaySwitch.exe", "args" to "/internal")), bc("Duplicar", cmd("run", "cmd" to "DisplaySwitch.exe", "args" to "/clone"))),
@@ -180,11 +174,11 @@ object Remotes {
             row(b("1", "NUM1"), b("2", "NUM2"), b("3", "NUM3"), b("↵", "ENTER", primary = true)),
             row(b("0", "NUM0", span = 2), b(",", "DECIMAL"), b("Tab", "TAB")),
         ))
-        add("fkeys", "Teclas de función", "F1 a F12 y especiales", "Ƒ", "Entrada", Kind.GRID,
+        add("fkeys", "Teclas de función", "F1 a F12 y especiales", "🎛️", "Entrada", Kind.GRID,
             (1..12).chunked(4).map { r -> Row(r.map { b("F$it", "F$it") }) } + listOf(
                 row(b("Impr Pant", "PRINTSCREEN"), b("Bloq Despl", "SCROLLLOCK"), b("Pausa", "PAUSE")),
             ))
-        add("scroll", "Rueda", "Desplazamiento grande y preciso", "🛞", "Entrada", Kind.GRID, listOf(
+        add("scroll", "Rueda", "Desplazamiento grande y preciso", "📜", "Entrada", Kind.GRID, listOf(
             row(bc("▲ Arriba", cmd("ms", "y" to 120), primary = true, repeat = true)),
             row(bc("◀", cmd("ms", "x" to -120), repeat = true), bc("Clic rueda", cmd("mc", "b" to "m")), bc("▶", cmd("ms", "x" to 120), repeat = true)),
             row(bc("▼ Abajo", cmd("ms", "y" to -120), primary = true, repeat = true)),
@@ -201,7 +195,7 @@ object Remotes {
             row(pk("Lápiz", "CTRL+P"), pk("Puntero", "CTRL+A"), pk("Borrar tinta", "E")),
             row(pk("Primera", "HOME"), pk("Última", "END")),
         ))
-        add("slides", "Presentación web", "Google Slides y otras en el navegador", "🖼", "Presentaciones", Kind.GRID, listOf(
+        add("slides", "Presentación web", "Google Slides y otras en el navegador", "🖼️", "Presentaciones", Kind.GRID, listOf(
             row(b("▶ Presentar", "CTRL+F5", primary = true), b("Terminar", "ESC")),
             row(b("◀ Anterior", "LEFT"), b("Siguiente ▶", "RIGHT", primary = true)),
             row(b("Negro", "B"), b("Blanco", "W"), b("Láser", "L")),
@@ -214,45 +208,45 @@ object Remotes {
         ))
 
         // ---------- Reproductores ----------
-        add("vlc", "VLC", "Reproductor VLC", "🟠", "Reproductores", Kind.GRID, player(listOf("vlc"), "SPACE", "S", "P", "N",
+        add("vlc", "VLC", "Reproductor VLC", "🔶", "Reproductores", Kind.GRID, player(listOf("vlc"), "SPACE", "S", "P", "N",
             "ALT+LEFT", "ALT+RIGHT", "CTRL+DOWN", "CTRL+UP", "M", "F", listOf(
                 row(Btn("Más lento", appKeys(listOf("vlc"), "LBRACKET")), Btn("Normal", appKeys(listOf("vlc"), "EQUALS")), Btn("Más rápido", appKeys(listOf("vlc"), "RBRACKET"))),
                 row(Btn("Audio", appKeys(listOf("vlc"), "B")), Btn("Subtítulos", appKeys(listOf("vlc"), "V")), Btn("Cuadro", appKeys(listOf("vlc"), "E"))),
             )))
-        add("spotify", "Spotify", "Spotify de escritorio", "🟢", "Reproductores", Kind.GRID, player(listOf("Spotify"), "SPACE", "SPACE", "CTRL+LEFT", "CTRL+RIGHT",
+        add("spotify", "Spotify", "Spotify de escritorio", "💚", "Reproductores", Kind.GRID, player(listOf("Spotify"), "SPACE", "SPACE", "CTRL+LEFT", "CTRL+RIGHT",
             "SHIFT+LEFT", "SHIFT+RIGHT", "CTRL+DOWN", "CTRL+UP", "VOLUME_MUTE", "F11", listOf(
                 row(Btn("Aleatorio", appKeys(listOf("Spotify"), "CTRL+S")), Btn("Repetir", appKeys(listOf("Spotify"), "CTRL+R")), Btn("Me gusta", appKeys(listOf("Spotify"), "ALT+SHIFT+B"))),
                 row(Btn("Buscar", appKeys(listOf("Spotify"), "CTRL+K"))),
             )))
-        add("wmp", "Reproductor de Windows", "Windows Media Player", "▶", "Reproductores", Kind.GRID, player(listOf("wmplayer"), "CTRL+P", "CTRL+S", "CTRL+B", "CTRL+F",
+        add("wmp", "Reproductor de Windows", "Windows Media Player", "▶️", "Reproductores", Kind.GRID, player(listOf("wmplayer"), "CTRL+P", "CTRL+S", "CTRL+B", "CTRL+F",
             "CTRL+SHIFT+B", "CTRL+SHIFT+F", "F9", "F10", "F8", "ALT+ENTER"))
-        add("mediaplayer", "Multimedia (Windows 11)", "Reproductor multimedia y Películas y TV", "🎞", "Reproductores", Kind.GRID, player(listOf("Microsoft.Media.Player", "Video.UI"),
+        add("mediaplayer", "Multimedia (Windows 11)", "Reproductor multimedia y Películas y TV", "🎞️", "Reproductores", Kind.GRID, player(listOf("Microsoft.Media.Player", "Video.UI"),
             "SPACE", "CTRL+S", "CTRL+B", "CTRL+F", "CTRL+LEFT", "CTRL+RIGHT", "F9", "F10", "F8", "F11"))
         add("mpc", "MPC-HC / MPC-BE", "Media Player Classic", "🎬", "Reproductores", Kind.GRID, player(listOf("mpc-hc64", "mpc-hc", "mpc-be64", "mpc-be"),
             "SPACE", "PERIOD", "PGUP", "PGDN", "LEFT", "RIGHT", "DOWN", "UP", "CTRL+M", "ALT+ENTER"))
-        add("potplayer", "PotPlayer", "Daum PotPlayer", "🎬", "Reproductores", Kind.GRID, player(listOf("PotPlayerMini64", "PotPlayerMini"),
+        add("potplayer", "PotPlayer", "Daum PotPlayer", "🍯", "Reproductores", Kind.GRID, player(listOf("PotPlayerMini64", "PotPlayerMini"),
             "SPACE", "F4", "PGUP", "PGDN", "LEFT", "RIGHT", "DOWN", "UP", "M", "ENTER", listOf(
                 row(Btn("Más lento", appKeys(listOf("PotPlayerMini64", "PotPlayerMini"), "X")), Btn("Normal", appKeys(listOf("PotPlayerMini64", "PotPlayerMini"), "Z")), Btn("Más rápido", appKeys(listOf("PotPlayerMini64", "PotPlayerMini"), "C"))),
             )))
-        add("kmplayer", "KMPlayer", "KMPlayer y KMPlayer 64", "🎬", "Reproductores", Kind.GRID, player(listOf("KMPlayer", "KMPlayer64"),
+        add("kmplayer", "KMPlayer", "KMPlayer y KMPlayer 64", "🎦", "Reproductores", Kind.GRID, player(listOf("KMPlayer", "KMPlayer64"),
             "SPACE", "CTRL+SPACE", "PGUP", "PGDN", "LEFT", "RIGHT", "DOWN", "UP", "M", "ENTER"))
-        add("gom", "GOM Player", "GOM Player", "🎬", "Reproductores", Kind.GRID, player(listOf("GOM", "GOM64"),
+        add("gom", "GOM Player", "GOM Player", "📼", "Reproductores", Kind.GRID, player(listOf("GOM", "GOM64"),
             "SPACE", "CTRL+SPACE", "PGUP", "PGDN", "LEFT", "RIGHT", "DOWN", "UP", "M", "ENTER"))
-        add("bsplayer", "BSPlayer", "BSPlayer", "🎬", "Reproductores", Kind.GRID, player(listOf("bsplayer"),
+        add("bsplayer", "BSPlayer", "BSPlayer", "📀", "Reproductores", Kind.GRID, player(listOf("bsplayer"),
             "C", "V", "B", "N", "LEFT", "RIGHT", "DOWN", "UP", "M", "F"))
         add("foobar", "foobar2000", "foobar2000", "🎧", "Reproductores", Kind.GRID, player(listOf("foobar2000"),
             "MEDIA_PLAY_PAUSE", "MEDIA_STOP", "MEDIA_PREV", "MEDIA_NEXT", "LEFT", "RIGHT", "VOLUME_DOWN", "VOLUME_UP", "VOLUME_MUTE", "F11"))
-        add("winamp", "Winamp", "Winamp clásico", "🎧", "Reproductores", Kind.GRID, player(listOf("winamp"),
+        add("winamp", "Winamp", "Winamp clásico", "⚡", "Reproductores", Kind.GRID, player(listOf("winamp"),
             "C", "V", "Z", "B", "LEFT", "RIGHT", "DOWN", "UP", "VOLUME_MUTE", "CTRL+F"))
         add("musicbee", "MusicBee", "MusicBee", "🐝", "Reproductores", Kind.GRID, player(listOf("MusicBee"),
             "MEDIA_PLAY_PAUSE", "MEDIA_STOP", "MEDIA_PREV", "MEDIA_NEXT", "CTRL+LEFT", "CTRL+RIGHT", "VOLUME_DOWN", "VOLUME_UP", "VOLUME_MUTE", "F11"))
         add("mediamonkey", "MediaMonkey", "MediaMonkey", "🐒", "Reproductores", Kind.GRID, player(listOf("MediaMonkey"),
             "MEDIA_PLAY_PAUSE", "MEDIA_STOP", "MEDIA_PREV", "MEDIA_NEXT", "CTRL+LEFT", "CTRL+RIGHT", "VOLUME_DOWN", "VOLUME_UP", "VOLUME_MUTE", "F11"))
-        add("itunes", "iTunes", "iTunes para Windows", "🎵", "Reproductores", Kind.GRID, player(listOf("iTunes"),
+        add("itunes", "iTunes", "iTunes para Windows", "🍎", "Reproductores", Kind.GRID, player(listOf("iTunes"),
             "SPACE", "SPACE", "CTRL+LEFT", "CTRL+RIGHT", "CTRL+ALT+LEFT", "CTRL+ALT+RIGHT", "CTRL+DOWN", "CTRL+UP", "CTRL+ALT+DOWN", "CTRL+F"))
-        add("jriver", "J. River", "J. River Media Center", "🎵", "Reproductores", Kind.GRID, player(listOf("Media Center", "MC"),
+        add("jriver", "J. River", "J. River Media Center", "🎼", "Reproductores", Kind.GRID, player(listOf("Media Center", "MC"),
             "MEDIA_PLAY_PAUSE", "MEDIA_STOP", "MEDIA_PREV", "MEDIA_NEXT", "LEFT", "RIGHT", "VOLUME_DOWN", "VOLUME_UP", "VOLUME_MUTE", "CTRL+F"))
-        add("kodi", "Kodi", "Kodi con teclado", "📺", "Reproductores", Kind.GRID, player(listOf("kodi"),
+        add("kodi", "Kodi", "Kodi con teclado", "📡", "Reproductores", Kind.GRID, player(listOf("kodi"),
             "SPACE", "X", "COMMA", "PERIOD", "R", "F", "MINUS", "PLUS", "F8", "TAB", listOf(
                 title("Menú"),
                 row(Btn("Atrás", appKeys(listOf("kodi"), "BACK")), Btn("▲", appKeys(listOf("kodi"), "UP"), repeat = true), Btn("Info", appKeys(listOf("kodi"), "I"))),
@@ -260,7 +254,7 @@ object Remotes {
                 row(Btn("Menú", appKeys(listOf("kodi"), "C")), Btn("▼", appKeys(listOf("kodi"), "DOWN"), repeat = true), Btn("OSD", appKeys(listOf("kodi"), "M"))),
                 row(Btn("Subtítulos", appKeys(listOf("kodi"), "T")), Btn("Inicio", appKeys(listOf("kodi"), "ESC")), Btn("Apagar", appKeys(listOf("kodi"), "S"))),
             )))
-        add("plex", "Plex", "Plex para Windows y HTPC", "🎞", "Reproductores", Kind.GRID, player(listOf("Plex", "Plex HTPC"),
+        add("plex", "Plex", "Plex para Windows y HTPC", "🎟️", "Reproductores", Kind.GRID, player(listOf("Plex", "Plex HTPC"),
             "SPACE", "X", "P", "N", "LEFT", "RIGHT", "MINUS", "PLUS", "M", "F", listOf(
                 row(Btn("Atrás", appKeys(listOf("Plex", "Plex HTPC"), "ESC")), Btn("▲", appKeys(listOf("Plex", "Plex HTPC"), "UP")), Btn("OK", appKeys(listOf("Plex", "Plex HTPC"), "ENTER"), primary = true)),
                 row(Btn("◀", appKeys(listOf("Plex", "Plex HTPC"), "LEFT")), Btn("▼", appKeys(listOf("Plex", "Plex HTPC"), "DOWN")), Btn("▶", appKeys(listOf("Plex", "Plex HTPC"), "RIGHT"))),
@@ -273,18 +267,18 @@ object Remotes {
             row(b("Más lento", "SHIFT+COMMA"), b("Subtítulos", "C"), b("Más rápido", "SHIFT+PERIOD")),
             row(b("Cine", "T"), b("Minirreproductor", "I")),
         )))
-        add("netflix", "Netflix", "Netflix en el navegador o la app", "🎬", "Streaming web", Kind.GRID, web(browsers + "Netflix", "SPACE", "F", "M", "LEFT", "RIGHT", listOf(
+        add("netflix", "Netflix", "Netflix en el navegador o la app", "🎥", "Streaming web", Kind.GRID, web(browsers + "Netflix", "SPACE", "F", "M", "LEFT", "RIGHT", listOf(
             row(b("Saltar intro", "S")),
         )))
-        add("prime", "Prime Video", "Amazon Prime Video", "🎬", "Streaming web", Kind.GRID, web(browsers + "PrimeVideo", "SPACE", "F", "M", "LEFT", "RIGHT"))
-        add("disney", "Disney+", "Disney+ en el navegador", "🎬", "Streaming web", Kind.GRID, web(browsers, "SPACE", "F", "M", "LEFT", "RIGHT"))
-        add("max", "Max / HBO", "Max en el navegador", "🎬", "Streaming web", Kind.GRID, web(browsers, "SPACE", "F", "M", "LEFT", "RIGHT"))
-        add("twitch", "Twitch", "Twitch en el navegador", "🎮", "Streaming web", Kind.GRID, web(browsers, "SPACE", "F", "M", "LEFT", "RIGHT", listOf(
+        add("prime", "Prime Video", "Amazon Prime Video", "📦", "Streaming web", Kind.GRID, web(browsers + "PrimeVideo", "SPACE", "F", "M", "LEFT", "RIGHT"))
+        add("disney", "Disney+", "Disney+ en el navegador", "🏰", "Streaming web", Kind.GRID, web(browsers, "SPACE", "F", "M", "LEFT", "RIGHT"))
+        add("max", "Max / HBO", "Max en el navegador", "🎭", "Streaming web", Kind.GRID, web(browsers, "SPACE", "F", "M", "LEFT", "RIGHT"))
+        add("twitch", "Twitch", "Twitch en el navegador", "👾", "Streaming web", Kind.GRID, web(browsers, "SPACE", "F", "M", "LEFT", "RIGHT", listOf(
             row(b("Modo cine", "ALT+T")),
         )))
-        add("crunchyroll", "Crunchyroll", "Crunchyroll en el navegador", "🎬", "Streaming web", Kind.GRID, web(browsers, "SPACE", "F", "M", "LEFT", "RIGHT"))
-        add("hulu", "Hulu", "Hulu en el navegador", "🎬", "Streaming web", Kind.GRID, web(browsers, "SPACE", "F", "M", "LEFT", "RIGHT"))
-        add("soundcloud", "SoundCloud", "SoundCloud en el navegador", "☁", "Streaming web", Kind.GRID, listOf(
+        add("crunchyroll", "Crunchyroll", "Crunchyroll en el navegador", "🍥", "Streaming web", Kind.GRID, web(browsers, "SPACE", "F", "M", "LEFT", "RIGHT"))
+        add("hulu", "Hulu", "Hulu en el navegador", "💠", "Streaming web", Kind.GRID, web(browsers, "SPACE", "F", "M", "LEFT", "RIGHT"))
+        add("soundcloud", "SoundCloud", "SoundCloud en el navegador", "☁️", "Streaming web", Kind.GRID, listOf(
             row(b("⏮", "SHIFT+LEFT"), b("⏯", "SPACE", primary = true), b("⏭", "SHIFT+RIGHT")),
             row(b("🔉", "SHIFT+DOWN", repeat = true), b("🔇", "M"), b("🔊", "SHIFT+UP", repeat = true)),
             row(b("Me gusta", "L"), b("Repetir", "R")),
@@ -292,9 +286,9 @@ object Remotes {
 
         // ---------- Navegadores ----------
         add("chrome", "Chrome", "Google Chrome", "🌐", "Navegadores", Kind.GRID, browser(listOf("chrome"), "CTRL+SHIFT+N"))
-        add("edge", "Edge", "Microsoft Edge", "🌐", "Navegadores", Kind.GRID, browser(listOf("msedge"), "CTRL+SHIFT+N"))
+        add("edge", "Edge", "Microsoft Edge", "🌀", "Navegadores", Kind.GRID, browser(listOf("msedge"), "CTRL+SHIFT+N"))
         add("firefox", "Firefox", "Mozilla Firefox", "🦊", "Navegadores", Kind.GRID, browser(listOf("firefox"), "CTRL+SHIFT+P"))
-        add("opera", "Opera", "Opera y Opera GX", "🌐", "Navegadores", Kind.GRID, browser(listOf("opera"), "CTRL+SHIFT+N"))
+        add("opera", "Opera", "Opera y Opera GX", "⭕", "Navegadores", Kind.GRID, browser(listOf("opera"), "CTRL+SHIFT+N"))
         add("brave", "Brave", "Brave", "🦁", "Navegadores", Kind.GRID, browser(listOf("brave"), "CTRL+SHIFT+N"))
 
         // ---------- Otros programas ----------
@@ -311,7 +305,7 @@ object Remotes {
             row(b("Compartir", "CTRL+SHIFT+E"), b("Levantar mano", "CTRL+SHIFT+K"), b("Colgar", "CTRL+SHIFT+H")),
         ))
         val anki = listOf("anki")
-        add("anki", "Anki", "Repasar tarjetas", "🗂", "Programas", Kind.GRID, listOf(
+        add("anki", "Anki", "Repasar tarjetas", "🗂️", "Programas", Kind.GRID, listOf(
             row(Btn("Mostrar respuesta", appKeys(anki, "SPACE"), primary = true)),
             row(Btn("1 Otra vez", appKeys(anki, "1")), Btn("2 Difícil", appKeys(anki, "2")), Btn("3 Bien", appKeys(anki, "3")), Btn("4 Fácil", appKeys(anki, "4"))),
             row(Btn("Deshacer", appKeys(anki, "CTRL+Z")), Btn("Editar", appKeys(anki, "E")), Btn("Marcar", appKeys(anki, "SHIFT+8"))),
@@ -342,6 +336,13 @@ object Remotes {
     val categoryIcons = mapOf("Esenciales" to "⭐", "Sistema" to "🛠", "Entrada" to "⌨", "Presentaciones" to "📊", "Reproductores" to "🎬",
         "Streaming web" to "📺", "Navegadores" to "🌐", "Programas" to "🧩", "Personalizados" to "✏")
 
+    /** Color propio de cada mando: el ícono se ve sobre un fondo de su color, distinto del celeste de la interfaz. */
+    private val hues = intArrayOf(0xFFEF5350.toInt(), 0xFFAB47BC.toInt(), 0xFF5C6BC0.toInt(), 0xFF26A69A.toInt(), 0xFF66BB6A.toInt(),
+        0xFFFFCA28.toInt(), 0xFFFF7043.toInt(), 0xFFEC407A.toInt(), 0xFF8D6E63.toInt(), 0xFF78909C.toInt(), 0xFF9CCC65.toInt(), 0xFFFFA726.toInt())
+    private val fixed = mapOf("basic" to 0xFF78909C.toInt(), "media" to 0xFFEC407A.toInt(), "power" to 0xFFEF5350.toInt(),
+        "screen" to 0xFF26A69A.toInt(), "magnifier" to 0xFF5C6BC0.toInt(), "volume" to 0xFFFFA726.toInt(), "keyboard" to 0xFFAB47BC.toInt())
+    fun colorOf(id: String): Int = fixed[id] ?: hues[(id.hashCode() and 0x7fffffff) % hues.size]
+
     /** Mandos que se muestran como mosaicos que llenan la pantalla. */
-    val tiled = setOf("media", "magnifier")
+    val tiled = setOf("magnifier")
 }

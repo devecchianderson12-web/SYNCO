@@ -18,10 +18,19 @@ jobs:
       - name: Compilar SYNCO-Receptor.exe
         shell: pwsh
         run: ./server/build.ps1 -Version ${{ github.run_number }} -Out "$PWD/out/SYNCO-Receptor.exe"
+      - name: Armar el instalador SYNCO-Instalador.exe
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DMyVersion=${{ github.run_number }}" "/DMyExe=$PWD\out\SYNCO-Receptor.exe" "/O$PWD\out" installer\synco.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: receptor
-          path: out/SYNCO-Receptor.exe
+          path: |
+            out/SYNCO-Receptor.exe
+            out/SYNCO-Instalador.exe
 
   android:
     runs-on: ubuntu-latest
@@ -59,8 +68,10 @@ jobs:
           make_latest: true
           body: |
             - **SYNCO.apk**: instalalo en el celular.
-            - **SYNCO-Receptor.exe**: abrilo en la PC (queda en la bandeja del sistema).
+            - **SYNCO-Instalador.exe**: instala el receptor en la PC (menú Inicio, inicio con Windows y firewall).
+            - **SYNCO-Receptor.exe**: versión portable del receptor, sin instalar (queda en la bandeja del sistema).
             Ambos tienen que estar en la misma red Wi-Fi.
           files: |
             dist/SYNCO.apk
             dist/SYNCO-Receptor.exe
+            dist/SYNCO-Instalador.exe

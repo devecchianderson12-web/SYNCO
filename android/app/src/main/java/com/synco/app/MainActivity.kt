@@ -180,8 +180,7 @@ class MainActivity : Activity() {
 
     private fun remoteCard(r: Remote): View {
         val c = card(false).apply { gravity = Gravity.CENTER_VERTICAL; isClickable = true; setPadding(dp(12), dp(12), dp(14), dp(12)) }
-        val icon = label(r.icon, 22f, Pal.onAccent).apply { gravity = Gravity.CENTER; background = rounded(Pal.accent, dp(24).toFloat()) }
-        c.add(icon, dp(48), dp(48))
+        c.add(iconBadge(r.icon, Remotes.colorOf(r.id), 28f), dp(56), dp(56))
         val t = column().apply { setPadding(dp(14), 0, 0, 0) }
         t.add(label(r.name, 17f, Pal.text, true))
         if (Prefs.showDescriptions) t.add(label(r.desc, 13f, Pal.muted).apply { maxLines = 2 })
@@ -229,7 +228,7 @@ class MainActivity : Activity() {
 
     private fun categoryScreen(cat: String): View {
         val tiles = allRemotes().filter { it.cat == cat }.map { r ->
-            tile(r.icon, r.name, r.desc, Prefs.isSelected(r.id)) {
+            tile(r.icon, r.name, r.desc, Prefs.isSelected(r.id), Remotes.colorOf(r.id)) {
                 if (r.id == "custom_new") CustomEditor.create(this) { show(Screen.CATEGORIA) }
                 else {
                     // Mantiene la posición de la lista al marcar o desmarcar.

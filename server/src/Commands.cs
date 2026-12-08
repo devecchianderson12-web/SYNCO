@@ -62,6 +62,8 @@ namespace SYNCO
                     var keys = L(m, "keys"); if (keys.Count > 0) Input.Combo(keys);
                     return null;
                 case "vol": return Vol(m);
+                case "np?": return Media.NowPlaying(B(m, "img"));
+                case "npc": return Media.Control(S(m, "op"), D(m, "s"));
                 case "vol?": { bool mu; int v = Volume.GetPercent(out mu); return new { t = "vol", v = v, mute = mu }; }
                 case "pwr": Power(S(m, "op"), I(m, "s", 60)); return null;
                 case "mag": Magnifier(S(m, "op")); return null;

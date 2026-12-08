@@ -136,7 +136,7 @@ fun View.repeatWhileHeld(action: () -> Unit) {
     val r = object : Runnable { override fun run() { if (running) { action(); postDelayed(this, 120) } } }
     setOnTouchListener { v, e ->
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { v.isPressed = true; context.vibrate(); action(); running = true; postDelayed(r, 420) }
+            MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); v.isPressed = true; context.vibrate(); action(); running = true; postDelayed(r, 420) }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { v.isPressed = false; running = false; removeCallbacks(r) }
         }
         true
@@ -221,15 +221,23 @@ fun Context.grid(items: List<View>, cols: Int = 2, gap: Int = 4): LinearLayout {
     return col
 }
 
-/** Mosaico de catálogo: ícono grande, nombre y descripción. on = elegido (celeste con texto oscuro). */
-fun Context.tile(icon: String, name: String, desc: String?, on: Boolean = false, onClick: () -> Unit): LinearLayout =
+/** Ícono sobre un fondo suave de su propio color (cada función se distingue a simple vista). */
+fun Context.iconBadge(icon: String, color: Int, size: Float = 26f): TextView = label(icon, size, Pal.text).apply {
+    gravity = Gravity.CENTER
+    val rgb = color and 0x00FFFFFF
+    background = rounded(rgb or 0x40000000, dp(16).toFloat(), dp(2), rgb or (0xB0 shl 24))
+}
+
+/** Mosaico de catálogo: ícono grande, nombre y descripción. on = elegido (celeste con texto oscuro). tint = color propio del ícono. */
+fun Context.tile(icon: String, name: String, desc: String?, on: Boolean = false, tint: Int = 0, onClick: () -> Unit): LinearLayout =
     column().apply {
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(dp(12), dp(16), dp(12), dp(14))
         val r = dp(20).toFloat()
         background = RippleDrawable(ColorStateList.valueOf(if (on) Pal.accentPressed else Pal.line),
             rounded(if (on) Pal.accent else Pal.surface, r, if (on) 0 else dp(1), Pal.line), rounded(Color.WHITE, r))
-        add(label(icon, 32f, if (on) Pal.onAccent else Pal.text).apply { gravity = Gravity.CENTER }, ViewGroup.LayoutParams.WRAP_CONTENT)
+        if (tint != 0) add(iconBadge(icon, tint, 30f), dp(60), dp(60))
+        else add(label(icon, 32f, if (on) Pal.onAccent else Pal.text).apply { gravity = Gravity.CENTER }, ViewGroup.LayoutParams.WRAP_CONTENT)
         add(label(name, 15f, if (on) Pal.onAccent else Pal.text, true).apply { gravity = Gravity.CENTER; maxLines = 2 }, top = 8)
         if (desc != null) add(label(desc, 12f, if (on) Pal.onAccent else Pal.muted).apply { gravity = Gravity.CENTER; maxLines = 2 }, top = 2)
         isClickable = true; isFocusable = true

@@ -153,6 +153,7 @@ class RemoteActivity : Activity() {
     private fun send(o: JSONObject?) { if (o != null) Conn.send(o) }
 
     private fun build(): View = when (remote.kind) {
+        Kind.MEDIA -> mediaPanel()
         Kind.TOUCHPAD -> touchpadPanel()
         Kind.KEYBOARD -> keyboardPanel(true)
         Kind.SCREEN -> screenPanel()
@@ -170,12 +171,8 @@ class RemoteActivity : Activity() {
 
     // ---------- Mosaicos que llenan la pantalla (multimedia, lupa, energía) ----------
     private fun tileButton(text: String, kind: Int = 0): TextView = TextView(this).apply {
-        gravity = Gravity.CENTER; textSize = if (text.length <= 2) 30f else 16f
-        // Primera línea (ícono) más grande que el texto de abajo.
-        val nl = text.indexOf('\n')
-        this.text = if (nl > 0) android.text.SpannableString(text).apply {
-            setSpan(android.text.style.RelativeSizeSpan(2f), 0, nl, 0)
-        } else text
+        gravity = Gravity.CENTER
+        setTileText(text)
         typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         val bg = when (kind) { 1 -> Pal.accent; 2 -> Pal.danger; else -> Pal.surface2 }
         setTextColor(when (kind) { 1 -> Pal.onAccent; 2 -> android.graphics.Color.parseColor("#2A0707"); else -> Pal.text })
@@ -183,6 +180,15 @@ class RemoteActivity : Activity() {
         background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(if (kind == 0) Pal.line else Pal.accentPressed),
             rounded(bg, r), rounded(android.graphics.Color.WHITE, r))
         isClickable = true; isFocusable = true
+    }
+
+    /** Texto del mosaico: la primera línea (ícono) más grande que el texto de abajo. */
+    private fun TextView.setTileText(text: String) {
+        textSize = if (text.length <= 2) 30f else 16f
+        val nl = text.indexOf('\n')
+        this.text = if (nl > 0) android.text.SpannableString(text).apply {
+            setSpan(android.text.style.RelativeSizeSpan(2f), 0, nl, 0)
+        } else text
     }
 
     private fun tileGrid(rows: List<List<View>>): View {
@@ -371,17 +377,18 @@ class RemoteActivity : Activity() {
     private fun screenPanel(): View {
         val frame = FrameLayout(this)
         val view = ScreenView(this).apply { alignTop = true }
-        var mon = 0; var monitors = 1; var running = true; var waiting = false
+        // mon = monitor elegido. Un solo pedido en vuelo a la vez: las respuestas viejas no arrancan otro ciclo.
+        var mon = 0; var monitors = 1; var running = true; var pending = 0
         var lastAsk = 0L
         fun ask() {
             if (!running || !Conn.connected) return
-            waiting = true; lastAsk = System.currentTimeMillis()
+            pending++; lastAsk = System.currentTimeMillis()
             Conn.send("scr", "mon" to mon, "w" to Prefs.screenWidth, "q" to Prefs.screenQuality)
         }
         frame.fill(view)
         fun small(glyph: String, act: () -> Unit) = flatButton(glyph, 18f, Pal.text, act).apply { background = rounded(Pal.surface2, dp(12).toFloat(), dp(1), Pal.line) }
         val monBtn = small("🖥") {
-            choose("Monitor", (1..monitors).map { (if (it - 1 == mon) "◉  " else "○  ") + "Monitor #$it" }) { i -> mon = i; ask() }
+            choose("Monitor", (1..monitors).map { (if (it - 1 == mon) "◉  " else "○  ") + "Monitor #$it" }) { i -> if (i != mon) { mon = i; view.zoomBy(0f); if (pending == 0) ask() } }
         }
         frame.addView(monBtn, FrameLayout.LayoutParams(dp(44), dp(40), Gravity.END or Gravity.TOP).apply { setMargins(0, dp(8), dp(8), 0) })
         val zoom = row()
@@ -400,17 +407,22 @@ class RemoteActivity : Activity() {
         }
         onMessage = { o ->
             if (o.optString("t") == "scr") {
-                waiting = false
-                monitors = o.optInt("n", 1); mon = o.optInt("mon")
+                pending = maxOf(0, pending - 1)
+                monitors = o.optInt("n", 1)
+                if (mon >= monitors) mon = 0
                 monBtn.visibility = if (monitors > 1) View.VISIBLE else View.GONE
-                val bytes = Crypto.unb64(o.optString("img"))
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { view.setFrame(it) }
-                view.postDelayed({ ask() }, 30)
+                // Cuadros de otro monitor (pedidos antes del cambio) se descartan: así no parpadea.
+                if (o.optInt("mon") == mon) {
+                    val bytes = Crypto.unb64(o.optString("img"))
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { view.setFrame(it) }
+                }
+                if (pending == 0) view.postDelayed({ if (pending == 0) ask() }, 30)
             }
         }
         val watchdog = object : Runnable { override fun run() {
             if (!running) return
-            if (Conn.connected && (!waiting || System.currentTimeMillis() - lastAsk > 3000)) ask()
+            if (Conn.connected && pending > 0 && System.currentTimeMillis() - lastAsk > 3000) pending = 0
+            if (Conn.connected && pending == 0) ask()
             view.postDelayed(this, 1000)
         } }
         view.post(watchdog)
@@ -510,11 +522,87 @@ class RemoteActivity : Activity() {
         return scroll(col)
     }
 
+    // ---------- Multimedia real (lo que suena en la PC) ----------
+    private fun mediaPanel(): View {
+        val col = column().apply { setPadding(dp(8), dp(8), dp(8), dp(4)) }
+        // Mitad de arriba: tapa, app, título, artista y barra de tiempo.
+        val info = column().apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(8), 0, dp(8), 0) }
+        val coverBox = FrameLayout(this).apply { background = rounded(Pal.surface2, dp(20).toFloat()) }
+        val placeholder = label("🎵", 56f).apply { gravity = Gravity.CENTER }
+        val cover = android.widget.ImageView(this).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }
+        coverBox.fill(placeholder); coverBox.fill(cover)
+        info.add(coverBox, h = 0, weight = 1f)
+        val app = label("", 13f, Pal.accent, true).apply { gravity = Gravity.CENTER; maxLines = 1 }
+        val title = label("Nada reproduciéndose", 19f, Pal.text, true).apply { gravity = Gravity.CENTER; maxLines = 2 }
+        val artist = label("Poné música o un video en la PC", 14f, Pal.muted).apply { gravity = Gravity.CENTER; maxLines = 1 }
+        info.add(app, top = 8); info.add(title, top = 2); info.add(artist, top = 2)
+        val timeRow = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        val posL = label("0:00", 12f, Pal.muted); val durL = label("0:00", 12f, Pal.muted)
+        val seek = SeekBar(this)
+        timeRow.add(posL, ViewGroup.LayoutParams.WRAP_CONTENT); timeRow.add(seek, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); timeRow.add(durL, ViewGroup.LayoutParams.WRAP_CONTENT)
+        info.add(timeRow, top = 6)
+        col.add(info, h = 0, weight = 1f)
+
+        fun fmt(s: Int): String = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+        var touching = false
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) { if (user) posL.text = fmt(p) }
+            override fun onStartTrackingTouch(s: SeekBar?) { touching = true }
+            override fun onStopTrackingTouch(s: SeekBar?) { touching = false; Conn.send("npc", "op" to "seek", "s" to (s?.progress ?: 0)) }
+        })
+
+        // Mitad de abajo: controles grandes.
+        fun op(o: String, secs: Int = 0) { vibrate(); Conn.send("npc", "op" to o, "s" to secs) }
+        fun t(text: String, kind: Int = 0, act: () -> Unit) = tileButton(text, kind).apply { setOnClickListener { act() } }
+        val play = t("⏯\nReproducir / Pausa", 1) { op("toggle") }
+        val volDown = tileButton("🔉\nBajar").apply { repeatWhileHeld { Conn.send("vol", "delta" to -2) } }
+        val volUp = tileButton("🔊\nSubir").apply { repeatWhileHeld { Conn.send("vol", "delta" to 2) } }
+        col.add(tileGrid(listOf(
+            listOf(t("⏪\n10 s") { op("skip", -10) }, play, t("⏩\n10 s") { op("skip", 10) }),
+            listOf(t("⏮\nAnterior") { op("prev") }, t("⏹\nDetener") { op("stop") }, t("⏭\nSiguiente") { op("next") }),
+            listOf(volDown, t("🔇\nSilencio") { vibrate(); Conn.send("vol", "mute" to "toggle") }, volUp),
+        )), h = 0, weight = 1f)
+
+        var shownKey: String? = null; var askImg = false; var running = true
+        onMessage = { o ->
+            if (o.optString("t") == "np") {
+                if (!o.optBoolean("has")) {
+                    shownKey = null; cover.setImageDrawable(null); placeholder.visibility = View.VISIBLE
+                    app.text = ""; title.text = "Nada reproduciéndose"; artist.text = "Poné música o un video en la PC"
+                    play.setTileText("⏯\nReproducir / Pausa"); seek.isEnabled = false; seek.progress = 0; posL.text = "0:00"; durL.text = "0:00"
+                } else {
+                    val key = o.optString("key")
+                    if (key != shownKey) { shownKey = key; askImg = true; cover.setImageDrawable(null); placeholder.visibility = View.VISIBLE }
+                    val img = if (o.isNull("img")) "" else o.optString("img")
+                    if (img.isNotEmpty()) {
+                        val bytes = Crypto.unb64(img)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { cover.setImageBitmap(it); placeholder.visibility = View.GONE }
+                    } else if (askImg) { askImg = false; Conn.send("np?", "img" to true) }
+                    app.text = o.optString("app")
+                    title.text = o.optString("title").ifEmpty { "Sin título" }
+                    artist.text = listOf(o.optString("artist"), o.optString("album")).filter { it.isNotEmpty() }.joinToString(" · ")
+                    play.setTileText(if (o.optBoolean("playing")) "⏸\nPausar" else "▶\nReproducir")
+                    val dur = o.optDouble("dur", 0.0).toInt(); val pos = o.optDouble("pos", 0.0).toInt()
+                    seek.isEnabled = dur > 0 && o.optBoolean("seek")
+                    if (!touching) { seek.max = maxOf(1, dur); seek.progress = pos.coerceIn(0, maxOf(1, dur)); posL.text = fmt(pos) }
+                    durL.text = if (dur > 0) fmt(dur) else "--:--"
+                }
+            }
+        }
+        val tick = object : Runnable { override fun run() { if (!running) return; if (Conn.connected) Conn.send("np?"); col.postDelayed(this, 1000) } }
+        col.post(tick)
+        onLeave = { running = false }
+        return col
+    }
+
     // ---------- Volumen ----------
     private fun volumePanel(): View {
-        val col = column().apply { setPadding(dp(14), dp(10), dp(14), dp(14)) }
-        val big = label("--%", 54f, Pal.accent, true).apply { gravity = Gravity.CENTER }
-        col.add(big, top = 20)
+        val col = column().apply { setPadding(dp(8), dp(8), dp(8), dp(4)) }
+        // Mitad de arriba: porcentaje grande y barra.
+        val top = column().apply { gravity = Gravity.CENTER; setPadding(dp(14), 0, dp(14), 0) }
+        val big = label("--%", 64f, Pal.accent, true).apply { gravity = Gravity.CENTER }
+        val sub = label("Volumen de la PC", 14f, Pal.muted).apply { gravity = Gravity.CENTER }
+        top.add(big); top.add(sub, top = 2)
         var touching = false
         val sb = SeekBar(this).apply { max = 100 }
         sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -522,25 +610,23 @@ class RemoteActivity : Activity() {
             override fun onStartTrackingTouch(s: SeekBar?) { touching = true }
             override fun onStopTrackingTouch(s: SeekBar?) { touching = false }
         })
-        col.add(sb, top = 24)
-        val r = row()
-        val down = button("−", size = 24f); down.repeatWhileHeld { Conn.send("vol", "delta" to -2) }
-        val up = button("+", true, 24f); up.repeatWhileHeld { Conn.send("vol", "delta" to 2) }
-        r.add(down, 0, dp(72), 1f, margin = 4)
-        r.add(button("🔇", size = 22f) { Conn.send("vol", "mute" to null) }, 0, dp(72), 1f, margin = 4)
-        r.add(up, 0, dp(72), 1f, margin = 4)
-        col.add(r, top = 20)
-        val presets = row()
-        listOf(0, 25, 50, 75, 100).forEach { p -> presets.add(button("$p", size = 14f) { Conn.send("vol", "set" to p) }, 0, dp(52), 1f, margin = 3) }
-        col.add(presets, top = 8)
+        top.add(sb, top = 24)
+        col.add(top, h = 0, weight = 1f)
+        // Mitad de abajo: botones grandes.
+        val down = tileButton("🔉\nBajar").apply { repeatWhileHeld { Conn.send("vol", "delta" to -2) } }
+        val up = tileButton("🔊\nSubir", 1).apply { repeatWhileHeld { Conn.send("vol", "delta" to 2) } }
+        val mute = tileButton("🔇\nSilenciar").apply { setOnClickListener { vibrate(); Conn.send("vol", "mute" to "toggle") } }
+        val presets = listOf(0, 25, 50, 75, 100).map { p -> tileButton("$p%").apply { textSize = 18f; setOnClickListener { vibrate(); Conn.send("vol", "set" to p) } } }
+        col.add(tileGrid(listOf(listOf(down, up), listOf(mute), presets)), h = 0, weight = 1f)
         onMessage = { o ->
             if (o.optString("t") == "vol" && !touching) {
-                val v = o.optInt("v"); sb.progress = v
-                big.text = if (o.optBoolean("mute")) "🔇 $v%" else "$v%"
+                val v = o.optInt("v"); val muted = o.optBoolean("mute"); sb.progress = v
+                big.text = if (muted) "🔇 $v%" else "$v%"
+                mute.setTileText(if (muted) "🔈\nQuitar silencio" else "🔇\nSilenciar")
             }
         }
         whenConnected { Conn.send("vol?") }
-        return scroll(col)
+        return col
     }
 
     // ---------- Rendimiento ----------
