@@ -279,7 +279,9 @@ class LinuxBackend:
             if sct is None:
                 sct = self._tls.sct = mss.mss()
             s = sct.grab({"left": x0, "top": y0, "width": w, "height": h})
-            return Image.frombytes("RGB", (s.width, s.height), s.rgb)
+            # s.bgra = buffer BGRA crudo; PIL lo convierte a RGB en C (rápido). Evitamos
+            # s.rgb, que hace la conversión en Python puro y es lentísima en CPU débil.
+            return Image.frombytes("RGB", (s.width, s.height), s.bgra, "raw", "BGRX")
         except Exception:
             try: self._tls.sct = None  # instancia rota: recrear en el próximo frame
             except Exception: pass
@@ -462,34 +464,6 @@ def win_vk(name):
 class Commands:
     def __init__(self, be, cfg):
         self.be = be; self.cfg = cfg
-        self._caps = {}; self._caps_lock = threading.Lock()  # captura continua por monitor
-    def _capture_loop(self, mi, c):
-        # Captura el monitor en bucle en su propio hilo: así, mientras un frame se
-        # comprime, el siguiente ya se está capturando (duplica fps en varios núcleos).
-        while True:
-            if time.time() - c["last"] > 3.0:  # sin demanda: terminar el hilo
-                with self._caps_lock: self._caps.pop(mi, None)
-                return
-            try:
-                mons = monitors(); idx = max(0, min(len(mons) - 1, mi)); x0, y0, w, h = mons[idx]
-                img = self.be.grab(mons[idx])
-                with c["lock"]: c["img"] = img; c["sz"] = (w, h)
-            except Exception:
-                time.sleep(0.05)
-    def _capture_get(self, mi, mons):
-        now = time.time()
-        with self._caps_lock:
-            c = self._caps.get(mi)
-            if c is None:
-                c = self._caps[mi] = {"img": None, "sz": None, "last": now, "lock": threading.Lock()}
-                threading.Thread(target=self._capture_loop, args=(mi, c), daemon=True).start()
-            c["last"] = now
-        for _ in range(240):  # esperar el 1er frame (hasta ~1.2 s en el arranque)
-            with c["lock"]:
-                if c["img"] is not None: return c["img"], c["sz"]
-            time.sleep(0.005)
-        idx = max(0, min(len(mons) - 1, mi)); x0, y0, w, h = mons[idx]
-        return self.be.grab(mons[idx]), (w, h)
     def run(self, m):
         a = m.get("a", ""); be = self.be
         try:
@@ -542,7 +516,7 @@ class Commands:
         v, mu = be.vol_get(); return {"t": "vol", "v": v, "mute": mu}
     def _shot(self, mon, maxw, q):
         mons = monitors(); mi = max(0, min(len(mons) - 1, mon)); x0, y0, w, h = mons[mi]
-        img, (w, h) = self._capture_get(mi, mons)  # frame más reciente del hilo de captura
+        img = self.be.grab(mons[mi])  # captura on-demand (la conversión a RGB es en C)
         maxw = max(320, min(3840, maxw)); k = min(1.0, maxw / w)
         ow, oh = max(1, int(w * k)), max(1, int(h * k))
         small = img.resize((ow, oh), Image.BILINEAR)  # imagen nueva: no toca el buffer compartido
