@@ -19,8 +19,8 @@ Section: net
 Priority: optional
 Architecture: all
 Maintainer: {maint}
-Depends: python3, python3-tk, python3-pil, python3-pil.imagetk, python3-psutil, python3-cryptography, xdotool, scrot, x11-utils
-Recommends: playerctl, pulseaudio-utils, xclip, x11-xserver-utils
+Depends: python3, python3-tk, python3-pil, python3-pil.imagetk, python3-psutil, python3-cryptography, python3-mss, xdotool, scrot, x11-utils
+Recommends: playerctl, pulseaudio-utils, xclip, x11-xserver-utils, python3-pystray, gir1.2-ayatanaappindicator3-0.1, gir1.2-appindicator3-0.1
 Installed-Size: {size}
 Description: SYNCO Escritorio - control remoto de PC (receptor y cliente)
  Convierte esta PC en receptor para que el celular (o esta misma app) la controle,

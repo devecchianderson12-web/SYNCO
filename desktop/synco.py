@@ -32,6 +32,10 @@ try:
     import psutil
 except Exception:
     psutil = None
+try:
+    import pystray
+except Exception:
+    pystray = None
 
 # ----------------------------- utilidades -----------------------------
 def b64(b): return base64.b64encode(b).decode("ascii")
@@ -204,6 +208,8 @@ def _tk_clip_set(s):
 
 # ----------------------------- backends del receptor -----------------------------
 class LinuxBackend:
+    def __init__(self):
+        self._sct = None; self._glock = threading.Lock()
     def _run(self, args):
         try: subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         except Exception: pass
@@ -236,6 +242,15 @@ class LinuxBackend:
         return False
     def grab(self, mon):
         x0, y0, w, h = mon
+        # mss: captura X11 por memoria compartida (~10 ms). Mucho más rápido que scrot/ImageGrab.
+        try:
+            import mss
+            with self._glock:
+                if self._sct is None: self._sct = mss.mss()
+                s = self._sct.grab({"left": x0, "top": y0, "width": w, "height": h})
+            return Image.frombytes("RGB", (s.width, s.height), s.rgb)
+        except Exception:
+            pass
         try:
             return ImageGrab.grab(bbox=(x0, y0, x0 + w, y0 + h))
         except Exception:
@@ -943,7 +958,7 @@ class SettingsDialog(tk.Toplevel):
     def __init__(self, master, cfg):
         super().__init__(master); self.cfg = cfg
         self.title("Ajustes"); self.configure(bg=BG); self.resizable(False, False); self.transient(master)
-        h = 250 if not IS_WIN else 150
+        h = 300 if not IS_WIN else 150
         self.geometry("360x%d" % h)
         c = Card(self, 320, h - 40); c.pack(padx=20, pady=20)
         c.create_text(16, 14, anchor="w", text="Nombre de este equipo", fill=MUT, font=_font(9))
@@ -955,9 +970,21 @@ class SettingsDialog(tk.Toplevel):
             c.create_text(16, 92, anchor="w", text="Iniciar con el sistema", fill=FG, font=_font(10))
             self.atg = Toggle(c, on=self._auto_on(), cmd=self._set_auto)
             c.create_window(250, 80, anchor="nw", window=self.atg)
-            c.create_window(16, 150, anchor="nw", window=gbtn(c, "Listo", self.destroy, primary=True))
+            c.create_text(16, 136, anchor="w", text="Versión %s" % VERSION, fill=MUT, font=_font(9))
+            self.upd_btn = gbtn(c, "Buscar actualizaciones", self._check_updates)
+            c.create_window(16, 152, anchor="nw", window=self.upd_btn)
+            c.create_window(16, 206, anchor="nw", window=gbtn(c, "Listo", self.destroy, primary=True))
         else:
             c.create_window(16, 80, anchor="nw", window=gbtn(c, "Listo", self.destroy, primary=True))
+
+    def _check_updates(self):
+        try: self.upd_btn.config(text="Buscando…")
+        except Exception: pass
+        self.master._check_updates(done=lambda msg: self._upd_result(msg))
+
+    def _upd_result(self, msg):
+        try: self.upd_btn.config(text=msg or "Buscar actualizaciones")
+        except Exception: pass
 
     def _save(self):
         self.cfg.name = self.nv.get().strip() or self.cfg.name; self.cfg.save()
@@ -996,7 +1023,10 @@ class MainWindow(tk.Tk):
         self._build()
         self.server.start()
         self.after(300, self.scan)
-        self.protocol("WM_DELETE_WINDOW", self._quit)
+        self._tray = None
+        self._start_tray()
+        # La X minimiza a la bandeja si hay bandeja; si no, cierra.
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _build(self):
         x = 20; w = 420
@@ -1101,7 +1131,118 @@ class MainWindow(tk.Tk):
     def _settings(self):
         SettingsDialog(self, self.cfg)
 
-    def _quit(self):
+    # ----- bandeja del sistema -----
+    def _tray_img(self):
+        for p in ("/usr/share/icons/hicolor/256x256/apps/synco.png",
+                  os.path.join(os.path.dirname(os.path.abspath(__file__)), "icono.png"),
+                  os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "icono.png")):
+            try: return Image.open(p).convert("RGBA")
+            except Exception: pass
+        im = Image.new("RGBA", (64, 64), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        d.rounded_rectangle([6, 6, 58, 58], radius=14, fill=(125, 211, 252, 255))
+        d.ellipse([24, 24, 40, 40], fill=(11, 42, 58, 255))
+        return im
+
+    def _start_tray(self):
+        if not pystray:
+            return
+        try:
+            menu = pystray.Menu(
+                pystray.MenuItem("Abrir SYNCO", lambda i=None: self.after(0, self._show_window), default=True),
+                pystray.MenuItem("Buscar actualizaciones", lambda i=None: self.after(0, self._check_updates)),
+                pystray.MenuItem("Cerrar", lambda i=None: self.after(0, self._quit_app)),
+            )
+            self._tray = pystray.Icon("synco", self._tray_img(), "SYNCO", menu)
+            threading.Thread(target=self._tray.run, daemon=True).start()
+        except Exception:
+            self._tray = None
+
+    def _on_close(self):
+        # La X: si hay bandeja, se minimiza ahí (sin pestaña en la barra de tareas); si no, cierra.
+        if self._tray:
+            self.withdraw()
+        else:
+            self._quit_app()
+
+    def _show_window(self):
+        try:
+            self.deiconify(); self.lift(); self.focus_force()
+        except Exception: pass
+
+    def _check_updates(self, done=None):
+        # done(msg): callback opcional para mostrar el resultado en un botón (Ajustes).
+        def work():
+            try:
+                import urllib.request, json, re
+                req = urllib.request.Request(
+                    "https://api.github.com/repos/devecchianderson12-web/SYNCO/releases/latest",
+                    headers={"User-Agent": "SYNCO"})
+                data = json.load(urllib.request.urlopen(req, timeout=8))
+                tag = data.get("tag_name", ""); m = re.search(r"(\d+)\s*$", tag)
+                remote = int(m.group(1)) if m else 0
+                local = int(VERSION) if str(VERSION).isdigit() else 0
+                deb = None
+                for a in data.get("assets", []):
+                    if str(a.get("name", "")).endswith(".deb"):
+                        deb = a.get("browser_download_url"); break
+                if remote > local and deb:
+                    if done: self.after(0, lambda: done("Actualizar a %s" % tag))
+                    self.after(0, lambda: self._update_available(tag, deb))
+                elif remote > local:
+                    if done: self.after(0, lambda: done("Nueva versión en GitHub"))
+                    self.after(0, lambda: messagebox.showinfo("SYNCO", "Hay una versión nueva (%s) pero no encontré el .deb." % tag, parent=self))
+                else:
+                    if done: self.after(0, lambda: done("Estás al día (%s)" % VERSION))
+                    else: self.after(0, lambda: messagebox.showinfo("SYNCO", "Ya tenés la última versión (%s)." % VERSION, parent=self))
+            except Exception as e:
+                if done: self.after(0, lambda: done("No se pudo verificar"))
+                else: self.after(0, lambda: messagebox.showerror("SYNCO", "No se pudo verificar: %s" % e, parent=self))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_available(self, tag, deb_url):
+        self._show_window()
+        if messagebox.askyesno("SYNCO",
+                               "Hay una versión nueva: %s.\n\n¿Actualizar ahora desde la app?\n"
+                               "El sistema te va a pedir la contraseña para instalar." % tag, parent=self):
+            threading.Thread(target=self._do_update, args=(deb_url,), daemon=True).start()
+
+    def _do_update(self, deb_url):
+        import urllib.request, tempfile
+        try:
+            self.after(0, lambda: self._log("Descargando actualización…"))
+            f = os.path.join(tempfile.gettempdir(), "synco_update.deb")
+            urllib.request.urlretrieve(deb_url, f)
+            self.after(0, lambda: self._log("Instalando (ingresá la contraseña del sistema)…"))
+            # pkexec abre el diálogo gráfico del sistema: la contraseña la pone el usuario, no la app.
+            r = subprocess.run(["pkexec", "apt-get", "install", "-y", f], capture_output=True, text=True)
+            if r.returncode != 0:
+                r = subprocess.run(["pkexec", "dpkg", "-i", f], capture_output=True, text=True)
+            if r.returncode == 0:
+                self.after(0, self._update_done)
+            else:
+                err = (r.stderr or r.stdout or "error desconocido").strip()[:400]
+                self.after(0, lambda: (self._log("Falló la actualización"),
+                                       messagebox.showerror("SYNCO", "No se pudo instalar:\n%s" % err, parent=self)))
+        except Exception as e:
+            self.after(0, lambda: (self._log("Error al actualizar"),
+                                   messagebox.showerror("SYNCO", "Error al actualizar: %s" % e, parent=self)))
+
+    def _update_done(self):
+        self._log("Actualizado")
+        if messagebox.askyesno("SYNCO", "Actualizado correctamente. ¿Reiniciar SYNCO ahora?", parent=self):
+            self._restart()
+
+    def _restart(self):
+        try: subprocess.Popen(["synco"])
+        except Exception:
+            try: subprocess.Popen([sys.executable, os.path.abspath(__file__)])
+            except Exception: pass
+        self._quit_app()
+
+    def _quit_app(self):
+        try:
+            if self._tray: self._tray.stop()
+        except Exception: pass
         try: self.server.stop()
         except Exception: pass
         self.destroy()
