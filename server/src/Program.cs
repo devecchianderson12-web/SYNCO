@@ -129,26 +129,14 @@ namespace SYNCO
 
         void CheckUpdate()
         {
+            var info = Updater.Check();
+            if (info == null || !info.Newer) return;
             try
             {
-                string json;
-                using (var wc = new WebClient())
-                {
-                    wc.Headers.Add("User-Agent", "SYNCO");
-                    json = wc.DownloadString("https://api.github.com/repos/" + Program.Repo + "/releases/latest");
-                }
-                var tag = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
-                var m = Regex.Match(tag, @"(\d+)$");
-                int remote = m.Success ? int.Parse(m.Groups[1].Value) : 0, local;
-                int.TryParse(ServerCore.Version, out local);
-                if (remote <= local) return;
-                var url = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]+SYNCO-Portable\\.exe)\"").Groups[1].Value;
-                if (url.Length == 0) return;
-                var ctx = SynchronizationContext.Current;
                 tray.ContextMenuStrip.BeginInvoke((Action)(() =>
                 {
-                    updTag = tag; updUrl = url;
-                    if (form != null && !form.IsDisposed) form.ShowUpdate(tag, url);
+                    updTag = info.Tag; updUrl = info.Url;
+                    if (form != null && !form.IsDisposed) form.ShowUpdate(info.Tag, info.Url);
                     tray.BalloonTipTitle = "SYNCO"; tray.BalloonTipText = "Hay una versión nueva. Abrí SYNCO para actualizar.";
                     tray.ShowBalloonTip(5000);
                 }));
@@ -159,22 +147,7 @@ namespace SYNCO
         // Descarga la versión nueva, reemplaza el .exe sin dejar copias viejas y la vuelve a abrir.
         void StartUpdate(string url, string tag)
         {
-            try
-            {
-                string exe = Application.ExecutablePath;
-                string tmp = Path.Combine(Path.GetTempPath(), "SYNCO-nuevo.exe");
-                using (var wc = new WebClient()) { wc.Headers.Add("User-Agent", "SYNCO"); wc.DownloadFile(url, tmp); }
-                string bat = Path.Combine(Path.GetTempPath(), "SYNCO-actualizar.cmd");
-                int pid = Process.GetCurrentProcess().Id;
-                File.WriteAllText(bat,
-                    "@echo off\r\n" +
-                    ":w\r\ntasklist /fi \"PID eq " + pid + "\" | find \"" + pid + "\" >nul && (timeout /t 1 /nobreak >nul & goto w)\r\n" +
-                    "move /y \"" + tmp + "\" \"" + exe + "\" >nul\r\n" +
-                    "start \"\" \"" + exe + "\"\r\n" +
-                    "del \"%~f0\"\r\n");
-                Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + bat + "\"") { CreateNoWindow = true, UseShellExecute = false });
-                Quit();
-            }
+            try { Updater.Apply(url, tag, Quit); }
             catch (Exception e) { MessageBox.Show("No se pudo actualizar: " + e.Message, "SYNCO"); }
         }
     }

@@ -31,10 +31,14 @@ namespace SYNCO
     }
 
     // Botón redondeado dibujado a mano.
-    class RoundButton : Control
+    class RoundButton : Control, IButtonControl
     {
         public bool Primary = true;
         bool hover, down;
+
+        public DialogResult DialogResult { get; set; }
+        public void NotifyDefault(bool value) { }
+        public void PerformClick() { OnClick(EventArgs.Empty); }
 
         public RoundButton()
         {

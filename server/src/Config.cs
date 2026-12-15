@@ -16,6 +16,7 @@ namespace SYNCO
         public int Schema;
         public string Salt;
         public bool StartMinimized = true;
+        public DevRec[] Servers = new DevRec[0];   // PCs remotas guardadas/vistas
 
         static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SYNCO"); } }
         static string FilePath { get { return Path.Combine(Dir, "config.json"); } }
@@ -56,13 +57,15 @@ namespace SYNCO
             {
                 using (var k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("SYNCO") != null;
             }
-            set
+        }
+
+        // Activa/desactiva el inicio con Windows. Si minimized, arranca directo en la bandeja.
+        public static void SetAutoStart(bool on, bool minimized)
+        {
+            using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
             {
-                using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
-                {
-                    if (value) k.SetValue("SYNCO", "\"" + System.Windows.Forms.Application.ExecutablePath + "\" --bandeja");
-                    else k.DeleteValue("SYNCO", false);
-                }
+                if (on) k.SetValue("SYNCO", "\"" + System.Windows.Forms.Application.ExecutablePath + "\"" + (minimized ? " --bandeja" : ""));
+                else k.DeleteValue("SYNCO", false);
             }
         }
     }

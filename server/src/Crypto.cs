@@ -13,9 +13,11 @@ namespace SYNCO
         readonly object wlock = new object();
         byte[] encKey, macKey;
         long rx, tx;
+        readonly byte rdDir, wrDir;   // dir del contador: receptor lee 0/escribe 1; cliente al revés
         public bool Secure { get { return encKey != null; } }
 
-        public Channel(TcpClient c) { s = c.GetStream(); }
+        public Channel(TcpClient c) : this(c, false) { }
+        public Channel(TcpClient c, bool asClient) { s = c.GetStream(); rdDir = (byte)(asClient ? 1 : 0); wrDir = (byte)(asClient ? 0 : 1); }
 
         public void SetKeys(byte[] enc, byte[] mac) { encKey = enc; macKey = mac; rx = 0; tx = 0; }
 
@@ -79,7 +81,7 @@ namespace SYNCO
             var iv = new byte[16]; Buffer.BlockCopy(b, 0, iv, 0, 16);
             var ct = new byte[b.Length - 48]; Buffer.BlockCopy(b, 16, ct, 0, ct.Length);
             var tag = new byte[32]; Buffer.BlockCopy(b, b.Length - 32, tag, 0, 32);
-            if (!Same(tag, Hmac(macKey, Counter(rx, 0), iv, ct))) throw new CryptographicException("Firma inválida");
+            if (!Same(tag, Hmac(macKey, Counter(rx, rdDir), iv, ct))) throw new CryptographicException("Firma inválida");
             rx++;
             using (var aes = Aes.Create())
             {
@@ -100,7 +102,7 @@ namespace SYNCO
                     aes.Key = encKey; aes.IV = iv; aes.Mode = CipherMode.CBC; aes.Padding = PaddingMode.PKCS7;
                     using (var e = aes.CreateEncryptor()) ct = e.TransformFinalBlock(p, 0, p.Length);
                 }
-                var tag = Hmac(macKey, Counter(tx, 1), iv, ct); tx++;
+                var tag = Hmac(macKey, Counter(tx, wrDir), iv, ct); tx++;
                 var o = new byte[16 + ct.Length + 32];
                 Buffer.BlockCopy(iv, 0, o, 0, 16); Buffer.BlockCopy(ct, 0, o, 16, ct.Length); Buffer.BlockCopy(tag, 0, o, 16 + ct.Length, 32);
                 WriteRaw(o);
