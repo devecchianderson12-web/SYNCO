@@ -713,7 +713,76 @@ class ClientConn:
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 
-BG = "#15161a"; PANEL = "#1e2026"; FG = "#e8e8ea"; MUT = "#9aa0ab"; ACC = "#4da3ff"
+# Paleta igual al receptor de Windows.
+BG = "#0e1116"; CARD = "#171c24"; CHIP = "#1e252f"; LINE = "#263040"
+FG = "#e6edf3"; MUT = "#8b98a9"; ACC = "#7dd3fc"; ONACC = "#0b2a3a"; GREEN = "#4ade80"; DANGER = "#f87171"
+PANEL = CARD   # compatibilidad
+UIFONT = "Segoe UI" if IS_WIN else "DejaVu Sans"
+
+def _font(sz, bold=False): return (UIFONT, sz, "bold" if bold else "normal")
+
+# Rectángulo redondeado en un Canvas (esquinas suaves).
+def rrect(cv, x1, y1, x2, y2, r, **kw):
+    p = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+         x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+    return cv.create_polygon(p, smooth=True, **kw)
+
+# Botón plano (celeste o gris) con hover.
+def gbtn(parent, text, cmd, primary=False):
+    bg = ACC if primary else CHIP
+    fg = ONACC if primary else FG
+    hv = "#a5e1fd" if primary else "#283040"
+    b = tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg, bd=0, relief="flat",
+                  activebackground=hv, activeforeground=fg, cursor="hand2",
+                  font=_font(10, primary), padx=14, pady=5, highlightthickness=0)
+    b.bind("<Enter>", lambda e: b.config(bg=hv)); b.bind("<Leave>", lambda e: b.config(bg=bg))
+    return b
+
+# Interruptor redondeado.
+class Toggle(tk.Canvas):
+    def __init__(self, master, on=False, cmd=None, bg=CARD):
+        super().__init__(master, width=46, height=26, bg=bg, highlightthickness=0, bd=0)
+        self.on = on; self.cmd = cmd; self.bind("<Button-1>", self._t); self._draw()
+    def _draw(self):
+        self.delete("all")
+        rrect(self, 2, 2, 44, 24, 11, fill=ACC if self.on else LINE, outline="")
+        x = 28 if self.on else 5
+        self.create_oval(x, 5, x + 16, 21, fill=ONACC if self.on else MUT, outline="")
+    def _t(self, e):
+        self.on = not self.on; self._draw()
+        if self.cmd: self.cmd(self.on)
+
+# Tarjeta con fondo redondeado (se dibuja sobre el fondo de la ventana).
+class Card(tk.Canvas):
+    def __init__(self, master, w, h):
+        super().__init__(master, width=w, height=h, bg=BG, highlightthickness=0, bd=0)
+        rrect(self, 1, 1, w - 1, h - 1, 16, fill=CARD, outline=LINE)
+
+# Fila de una PC remota, estilo DualScreen (chip con ícono, nombre, estado y flecha).
+class DeviceCard(tk.Canvas):
+    def __init__(self, master, dev, on_open, w=392):
+        super().__init__(master, width=w, height=56, bg=CARD, highlightthickness=0, bd=0, cursor="hand2")
+        self.dev = dev; self.on_open = on_open; self.w = w
+        self.bind("<Enter>", lambda e: self._draw(True))
+        self.bind("<Leave>", lambda e: self._draw(False))
+        self.bind("<Button-1>", lambda e: on_open(dev))
+        self._draw(False)
+    def _draw(self, hv):
+        self.delete("all"); w = self.w
+        rrect(self, 1, 1, w - 1, 52, 12, fill="#232c38" if hv else CHIP, outline=ACC if hv else LINE)
+        rrect(self, 10, 8, 50, 48, 10, fill="#2c3542", outline="")
+        self.create_rectangle(19, 19, 41, 33, outline=ACC, width=2)
+        self.create_rectangle(27, 33, 33, 37, fill=ACC, outline="")
+        self.create_rectangle(22, 37, 38, 39, fill=ACC, outline="")
+        self.create_text(62, 16, anchor="w", text=self.dev.get("name", "PC"), fill=FG, font=_font(11, True))
+        online = self.dev.get("online", True)
+        self.create_oval(63, 33, 71, 41, fill=GREEN if online else MUT, outline="")
+        if online:
+            st = (self.dev.get("host", "") + " · pide PIN") if self.dev.get("secure") else self.dev.get("host", "")
+        else:
+            st = "Guardada · " + self.dev.get("host", "")
+        self.create_text(78, 37, anchor="w", text=st, fill=MUT, font=_font(8))
+        self.create_text(w - 18, 27, text="›", fill=ACC if hv else MUT, font=_font(16, True))
 
 TK2NAME = {"Return": "ENTER", "BackSpace": "BACK", "Tab": "TAB", "Escape": "ESC", "space": "SPACE",
     "Delete": "DELETE", "Insert": "INSERT", "Home": "HOME", "End": "END", "Prior": "PGUP", "Next": "PGDN",
@@ -722,34 +791,43 @@ TK2NAME = {"Return": "ENTER", "BackSpace": "BACK", "Tab": "TAB", "Escape": "ESC"
     "F9": "F9", "F10": "F10", "F11": "F11", "F12": "F12"}
 
 class RemoteViewer(tk.Toplevel):
+    QUALITY = {"Baja": (55, 1100), "Media": (72, 1500), "Alta": (85, 1920)}
+
     def __init__(self, master, sv, pin=None):
         super().__init__(master)
         self.sv = sv; self.conn = ClientConn(); self.running = True
-        self.tkimg = None; self.draw = (0, 0, 1, 1)
-        self.sw = self.sh = 1; self.mon = 0; self.nmon = 1; self.q = 60
+        self.tkimg = None; self.rw = self.rh = 1; self.sw = self.sh = 1
+        self.ox = self.oy = 0; self.mon = 0; self.nmon = 1
+        self.q, self.maxw = self.QUALITY["Media"]
+        self._inflight = 0; self._ilock = threading.Lock(); self._wake = threading.Event()
+        self._frame = None; self._flock = threading.Lock(); self._last_move = 0.0; self._maxed = False
         self.title("SYNCO — " + sv.get("name", sv.get("host", "")))
-        self.configure(bg="#0b0c0f"); self.geometry("1100x680")
-        bar = tk.Frame(self, bg=PANEL); bar.pack(fill="x")
-        tk.Label(bar, text=sv.get("name", sv.get("host", "")), bg=PANEL, fg=FG, font=("Segoe UI", 10, "bold")).pack(side="left", padx=10, pady=6)
-        tk.Button(bar, text="Maximizar", command=self.toggle_max, bg="#2a2d36", fg=FG, bd=0, padx=10, pady=4, cursor="hand2").pack(side="right", padx=6)
-        self.mon_btn = tk.Button(bar, text="Monitor 1", command=self.next_mon, bg="#2a2d36", fg=FG, bd=0, padx=10, pady=4, cursor="hand2")
-        self.mon_btn.pack(side="right", padx=6)
-        self.status = tk.Label(bar, text="Conectando...", bg=PANEL, fg=MUT, font=("Segoe UI", 9)); self.status.pack(side="right", padx=10)
-        self.canvas = tk.Canvas(self, bg="#0b0c0f", highlightthickness=0, cursor="tcross"); self.canvas.pack(fill="both", expand=True)
+        self.configure(bg=BG); self.geometry("1100x680"); self.minsize(560, 380)
+        try: self.iconphoto(False, _TKROOT.iconph) if hasattr(_TKROOT, "iconph") else None
+        except Exception: pass
+
+        bar = tk.Frame(self, bg=CARD); bar.pack(fill="x")
+        tk.Label(bar, text=sv.get("name", sv.get("host", "")), bg=CARD, fg=FG, font=_font(10, True)).pack(side="left", padx=12, pady=7)
+        gbtn(bar, "Maximizar", self.toggle_max).pack(side="right", padx=(4, 10), pady=6)
+        self.mon_btn = gbtn(bar, "Monitor 1", self.next_mon); self.mon_btn.pack(side="right", padx=4, pady=6)
+        self.qbtn = gbtn(bar, "Calidad: Media", self.cycle_quality); self.qbtn.pack(side="right", padx=4, pady=6)
+        self.status = tk.Label(bar, text="Conectando…", bg=CARD, fg=MUT, font=_font(9)); self.status.pack(side="right", padx=10)
+
+        self.canvas = tk.Canvas(self, bg=BG, highlightthickness=0, cursor="arrow"); self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Motion>", self.on_motion)
-        self.canvas.bind("<Button-1>", lambda e: self.on_click(e, "l")); self.canvas.bind("<Button-3>", lambda e: self.on_click(e, "r"))
-        self.canvas.bind("<Button-2>", lambda e: self.on_click(e, "m"))
+        self.canvas.bind("<ButtonPress-1>", lambda e: self.on_press(e, "l")); self.canvas.bind("<ButtonRelease-1>", lambda e: self.on_release(e, "l"))
+        self.canvas.bind("<ButtonPress-3>", lambda e: self.on_press(e, "r")); self.canvas.bind("<ButtonRelease-3>", lambda e: self.on_release(e, "r"))
+        self.canvas.bind("<ButtonPress-2>", lambda e: self.on_press(e, "m")); self.canvas.bind("<ButtonRelease-2>", lambda e: self.on_release(e, "m"))
         self.canvas.bind("<Double-Button-1>", lambda e: self.conn.send("mc", b="l", n=2))
         self.canvas.bind("<MouseWheel>", lambda e: self.conn.send("ms", y=int(e.delta)))
         self.canvas.bind("<Button-4>", lambda e: self.conn.send("ms", y=120)); self.canvas.bind("<Button-5>", lambda e: self.conn.send("ms", y=-120))
-        self.bind("<Key>", self.on_key)
+        self.bind("<KeyPress>", self.on_key)
         self.protocol("WM_DELETE_WINDOW", self.close)
-        self._maxed = False
         self.conn.on_msg = self._on_msg
         self.conn.on_close = lambda: self.after(0, lambda: self.status.config(text="Desconectado"))
-        self._frame_q = queue.Queue(maxsize=2)
         threading.Thread(target=self._connect, args=(pin,), daemon=True).start()
-        self.after(60, self._pump)
+        self.after(16, self._pump)
+
     def _connect(self, pin):
         try:
             info = self.conn.connect(self.sv["host"], self.sv.get("port", PORT_CTL), pin)
@@ -760,62 +838,149 @@ class RemoteViewer(tk.Toplevel):
             self.after(0, self._ask_pin)
         except Exception as e:
             self.after(0, lambda: (messagebox.showerror("SYNCO", "No se pudo conectar:\n%s" % e, parent=self), self.close()))
+
     def _ask_pin(self):
-        pin = simpledialog.askstring("PIN", "Escribi el PIN que muestra %s:" % self.sv.get("name", "la PC"), parent=self, show="*")
+        pin = simpledialog.askstring("PIN", "Escribí el PIN de %s:" % self.sv.get("name", "la PC"), parent=self, show="*")
         if not pin: self.close(); return
         threading.Thread(target=self._connect, args=(pin,), daemon=True).start()
+
+    def _target_w(self):
+        try: w = self.canvas.winfo_width()
+        except Exception: w = 1280
+        return max(640, min(self.maxw, w))
+
+    # Pedidos encauzados: mantiene 2 capturas en vuelo (sin sleep fijo) para máxima fluidez en la LAN.
     def _stream(self):
         while self.running and self.conn.alive:
-            try:
-                w = max(640, int(self.canvas.winfo_width())) or 1280
-                self.conn.send("scr", mon=self.mon, w=min(1920, w), q=self.q)
-            except Exception: pass
-            time.sleep(0.12)
+            send = 0
+            with self._ilock:
+                send = 2 - self._inflight
+                if send > 0: self._inflight += send
+            if send > 0:
+                w = self._target_w()
+                for _ in range(send): self.conn.send("scr", mon=self.mon, w=w, q=self.q)
+            self._wake.wait(0.25); self._wake.clear()
+
     def _on_msg(self, o):
-        if o.get("t") == "scr" and o.get("img"):
-            try:
-                im = Image.open(io.BytesIO(base64.b64decode(o["img"]))).convert("RGB")
-                self.sw = o.get("sw", im.width); self.sh = o.get("sh", im.height)
-                if not self._frame_q.full(): self._frame_q.put(im)
-            except Exception: pass
+        if o.get("t") != "scr" or not o.get("img"): return
+        with self._ilock:
+            if self._inflight > 0: self._inflight -= 1
+        self._wake.set()
+        try:
+            im = Image.open(io.BytesIO(base64.b64decode(o["img"]))).convert("RGB")
+            self.sw = o.get("sw", im.width); self.sh = o.get("sh", im.height)
+            with self._flock: self._frame = im
+        except Exception: pass
+
     def _pump(self):
         if not self.running: return
-        try:
-            while True:
-                im = self._frame_q.get_nowait(); self._show(im)
-        except queue.Empty: pass
-        self.after(30, self._pump)
+        im = None
+        with self._flock:
+            if self._frame is not None: im = self._frame; self._frame = None
+        if im is not None: self._show(im)
+        self.after(16, self._pump)
+
     def _show(self, im):
         cw = max(1, self.canvas.winfo_width()); chh = max(1, self.canvas.winfo_height())
-        k = min(cw / im.width, chh / im.height); nw, nh = max(1, int(im.width * k)), max(1, int(im.height * k))
-        ox, oy = (cw - nw) // 2, (chh - nh) // 2
-        self.tkimg = ImageTk.PhotoImage(im.resize((nw, nh), Image.BILINEAR)); self.canvas.delete("all")
-        self.canvas.create_image(ox, oy, anchor="nw", image=self.tkimg)
-        self.draw = (ox, oy, nw / self.sw if self.sw else 1, nh / self.sh if self.sh else 1)
+        k = min(cw / im.width, chh / im.height)
+        nw, nh = max(1, int(im.width * k)), max(1, int(im.height * k))
+        if (nw, nh) != (im.width, im.height): im = im.resize((nw, nh), Image.BILINEAR)
+        self.ox = (cw - nw) // 2; self.oy = (chh - nh) // 2; self.rw = nw; self.rh = nh
+        self.tkimg = ImageTk.PhotoImage(im)
+        self.canvas.delete("all"); self.canvas.create_image(self.ox, self.oy, anchor="nw", image=self.tkimg)
+
     def _map(self, x, y):
-        ox, oy, sx, sy = self.draw
-        fx = (x - ox) / (self.sw * sx) if sx else 0; fy = (y - oy) / (self.sh * sy) if sy else 0
+        fx = (x - self.ox) / self.rw if self.rw else 0
+        fy = (y - self.oy) / self.rh if self.rh else 0
         return max(0.0, min(1.0, fx)), max(0.0, min(1.0, fy))
+
     def on_motion(self, e):
+        now = time.time()
+        if now - self._last_move < 0.016: return
+        self._last_move = now
         fx, fy = self._map(e.x, e.y); self.conn.send("mabs", mon=self.mon, fx=fx, fy=fy)
-    def on_click(self, e, b):
-        fx, fy = self._map(e.x, e.y); self.conn.send("mabs", mon=self.mon, fx=fx, fy=fy); self.conn.send("mc", b=b, n=1); self.focus_set()
+
+    def on_press(self, e, b):
+        self.focus_set(); fx, fy = self._map(e.x, e.y)
+        self.conn.send("mabs", mon=self.mon, fx=fx, fy=fy); self.conn.send("md", b=b)
+
+    def on_release(self, e, b): self.conn.send("mu", b=b)
+
     def on_key(self, e):
         name = TK2NAME.get(e.keysym)
+        mods = []
+        if e.state & 0x4: mods.append("CTRL")
+        if e.state & 0x8 or e.state & 0x80: mods.append("ALT")
+        if mods and (name or (e.char and e.char.strip())):
+            self.conn.send("kc", keys=mods + [name or e.char.upper()]); return
         if name: self.conn.send("k", k=name)
         elif e.char and e.char.isprintable() and e.char.strip(): self.conn.send("txt", s=e.char)
+
+    def cycle_quality(self):
+        order = ["Baja", "Media", "Alta"]
+        cur = next((k for k, v in self.QUALITY.items() if v == (self.q, self.maxw)), "Media")
+        nxt = order[(order.index(cur) + 1) % len(order)]
+        self.q, self.maxw = self.QUALITY[nxt]; self.qbtn.config(text="Calidad: " + nxt)
+
     def next_mon(self):
         if self.nmon > 1: self.mon = (self.mon + 1) % self.nmon; self.mon_btn.config(text="Monitor %d" % (self.mon + 1))
+
     def toggle_max(self):
         self._maxed = not self._maxed
-        try: self.state("zoomed" if self._maxed else "normal")
-        except Exception: self.attributes("-fullscreen", self._maxed)
+        try: self.attributes("-zoomed", self._maxed)
+        except Exception:
+            try: self.state("zoomed" if self._maxed else "normal")
+            except Exception: self.attributes("-fullscreen", self._maxed)
+
     def close(self):
         self.running = False
         try: self.conn.close()
         except Exception: pass
         try: self.destroy()
         except Exception: pass
+
+class SettingsDialog(tk.Toplevel):
+    def __init__(self, master, cfg):
+        super().__init__(master); self.cfg = cfg
+        self.title("Ajustes"); self.configure(bg=BG); self.resizable(False, False); self.transient(master)
+        h = 250 if not IS_WIN else 150
+        self.geometry("360x%d" % h)
+        c = Card(self, 320, h - 40); c.pack(padx=20, pady=20)
+        c.create_text(16, 14, anchor="w", text="Nombre de este equipo", fill=MUT, font=_font(9))
+        self.nv = tk.StringVar(value=cfg.name)
+        e = tk.Entry(c, textvariable=self.nv, bg=CHIP, fg=FG, insertbackground=FG, bd=0, relief="flat", font=_font(11))
+        c.create_window(16, 36, anchor="nw", window=e, width=200, height=30)
+        c.create_window(224, 35, anchor="nw", window=gbtn(c, "Guardar", self._save))
+        if not IS_WIN:
+            c.create_text(16, 92, anchor="w", text="Iniciar con el sistema", fill=FG, font=_font(10))
+            self.atg = Toggle(c, on=self._auto_on(), cmd=self._set_auto)
+            c.create_window(250, 80, anchor="nw", window=self.atg)
+            c.create_window(16, 150, anchor="nw", window=gbtn(c, "Listo", self.destroy, primary=True))
+        else:
+            c.create_window(16, 80, anchor="nw", window=gbtn(c, "Listo", self.destroy, primary=True))
+
+    def _save(self):
+        self.cfg.name = self.nv.get().strip() or self.cfg.name; self.cfg.save()
+
+    def _auto_file(self):
+        return os.path.join(os.path.expanduser("~"), ".config", "autostart", "synco.desktop")
+
+    def _auto_on(self):
+        return os.path.exists(self._auto_file())
+
+    def _set_auto(self, on):
+        f = self._auto_file()
+        if on:
+            try:
+                os.makedirs(os.path.dirname(f), exist_ok=True)
+                with open(f, "w") as fp:
+                    fp.write("[Desktop Entry]\nType=Application\nName=SYNCO\nExec=synco\n"
+                             "Terminal=false\nX-GNOME-Autostart-enabled=true\n")
+            except Exception: pass
+        else:
+            try: os.remove(f)
+            except Exception: pass
+
 
 class MainWindow(tk.Tk):
     def __init__(self):
@@ -825,59 +990,50 @@ class MainWindow(tk.Tk):
         self.backend = WinBackend() if IS_WIN else LinuxBackend()
         self.server = Server(self.cfg, self.backend, log=self._log)
         self.server.on_clients = lambda: self.after(0, self._refresh_clients)
-        self._rows = {}; self._rowdata = {}
-        self.title("SYNCO Escritorio"); self.configure(bg=BG); self.geometry("820x620"); self.minsize(760, 560)
+        self._devs = {}
+        self.title("SYNCO Escritorio"); self.configure(bg=BG)
+        self.geometry("460x716"); self.minsize(440, 664)
         self._build()
         self.server.start()
         self.after(300, self.scan)
         self.protocol("WM_DELETE_WINDOW", self._quit)
+
     def _build(self):
-        style = ttk.Style(self)
-        try: style.theme_use("clam")
-        except Exception: pass
-        style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", background=PANEL, foreground=FG, padding=(16, 8))
-        style.map("TNotebook.Tab", background=[("selected", ACC)], foreground=[("selected", "#0b1020")])
-        style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=FG, borderwidth=0, rowheight=26)
-        style.map("Treeview", background=[("selected", ACC)], foreground=[("selected", "#0b1020")])
-        nb = ttk.Notebook(self); nb.pack(fill="both", expand=True, padx=10, pady=10)
-        self.tab_srv = tk.Frame(nb, bg=BG); self.tab_rx = tk.Frame(nb, bg=BG)
-        nb.add(self.tab_srv, text="Servidores"); nb.add(self.tab_rx, text="Este equipo")
-        self._build_servers(self.tab_srv); self._build_receptor(self.tab_rx)
-    def _build_servers(self, p):
-        top = tk.Frame(p, bg=BG); top.pack(fill="x", pady=(4, 8))
-        tk.Label(top, text="PCs en la red  (doble clic = escritorio remoto)", bg=BG, fg=MUT, font=("Segoe UI", 10)).pack(side="left")
-        tk.Button(top, text="Buscar", command=self.scan, bg=ACC, fg="#0b1020", bd=0, padx=14, pady=6, cursor="hand2", font=("Segoe UI", 10, "bold")).pack(side="right")
-        self.tree = ttk.Treeview(p, columns=("name", "host", "sec"), show="headings", height=14)
-        for c, t, w in (("name", "Equipo", 260), ("host", "Direccion", 160), ("sec", "PIN", 80)):
-            self.tree.heading(c, text=t); self.tree.column(c, width=w, anchor="w")
-        self.tree.pack(fill="both", expand=True)
-        self.tree.bind("<Double-1>", self._open_selected)
-        self.tree.bind("<<TreeviewSelect>>", self._save_selected)
-        bottom = tk.Frame(p, bg=BG); bottom.pack(fill="x", pady=6)
-        tk.Button(bottom, text="Conectar", command=self._open_selected, bg="#2a2d36", fg=FG, bd=0, padx=12, pady=6, cursor="hand2").pack(side="left")
-        tk.Button(bottom, text="Agregar por IP...", command=self._add_ip, bg="#2a2d36", fg=FG, bd=0, padx=12, pady=6, cursor="hand2").pack(side="left", padx=6)
-        tk.Button(bottom, text="Quitar guardada", command=self._forget, bg="#2a2d36", fg=FG, bd=0, padx=12, pady=6, cursor="hand2").pack(side="left")
-    def _build_receptor(self, p):
-        tk.Label(p, text="Este equipo como receptor", bg=BG, fg=FG, font=("Segoe UI", 13, "bold")).pack(anchor="w", pady=(6, 2))
-        tk.Label(p, text="Otros dispositivos (el celular o esta app) pueden controlar esta PC.", bg=BG, fg=MUT, font=("Segoe UI", 9)).pack(anchor="w")
-        box = tk.Frame(p, bg=PANEL); box.pack(fill="x", pady=12)
-        row = tk.Frame(box, bg=PANEL); row.pack(fill="x", padx=14, pady=(12, 4))
-        tk.Label(row, text="Nombre:", bg=PANEL, fg=FG, width=10, anchor="w").pack(side="left")
-        self.name_var = tk.StringVar(value=self.cfg.name)
-        tk.Entry(row, textvariable=self.name_var, bg=BG, fg=FG, insertbackground=FG, bd=0).pack(side="left", fill="x", expand=True, ipady=4)
-        tk.Button(row, text="Guardar", command=self._save_name, bg="#2a2d36", fg=FG, bd=0, padx=10, pady=3, cursor="hand2").pack(side="left", padx=6)
-        row2 = tk.Frame(box, bg=PANEL); row2.pack(fill="x", padx=14, pady=4)
-        self.pin_var = tk.BooleanVar(value=self.cfg.require_pin)
-        tk.Checkbutton(row2, text="Pedir PIN para conectarse", variable=self.pin_var, command=self._toggle_pin,
-                       bg=PANEL, fg=FG, selectcolor=BG, activebackground=PANEL, font=("Segoe UI", 9)).pack(side="left")
-        self.pin_lbl = tk.Label(row2, text="PIN: %s" % self.cfg.pin, bg=PANEL, fg=ACC, font=("Consolas", 12, "bold")); self.pin_lbl.pack(side="right", padx=14)
-        info = tk.Frame(box, bg=PANEL); info.pack(fill="x", padx=14, pady=(4, 12))
-        tk.Label(info, text="Direccion de esta PC: %s   Puerto: %d" % (", ".join(self._ips()), PORT_CTL),
-                 bg=PANEL, fg=MUT, font=("Segoe UI", 9)).pack(anchor="w")
-        self.clients_lbl = tk.Label(p, text="Conectados: 0", bg=BG, fg=MUT, font=("Segoe UI", 9)); self.clients_lbl.pack(anchor="w", pady=4)
-        tk.Label(p, text="Registro", bg=BG, fg=FG, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 2))
-        self.logbox = tk.Text(p, height=8, bg=PANEL, fg=MUT, bd=0, font=("Consolas", 9)); self.logbox.pack(fill="both", expand=True)
+        x = 20; w = 420
+        hdr = tk.Frame(self, bg=BG); hdr.pack(fill="x", padx=x, pady=(16, 0))
+        tk.Label(hdr, text="SYNCO", bg=BG, fg=FG, font=_font(18, True)).pack(side="left")
+        g = tk.Label(hdr, text="⚙", bg=BG, fg=MUT, font=_font(15), cursor="hand2"); g.pack(side="right")
+        g.bind("<Button-1>", lambda e: self._settings())
+        g.bind("<Enter>", lambda e: g.config(fg=FG)); g.bind("<Leave>", lambda e: g.config(fg=MUT))
+        tk.Label(self, text="Receptor y control remoto", bg=BG, fg=MUT, font=_font(9)).pack(anchor="w", padx=x)
+
+        self.info = Card(self, w, 120); self.info.pack(padx=x, pady=(10, 8))
+        self.info.create_text(16, 16, anchor="w", text=self.cfg.name, fill=FG, font=_font(13, True))
+        self.info.create_text(16, 44, anchor="w", text="IP:    " + "     ·     ".join(self._ips()), fill=MUT, font=_font(9))
+        self._cl = self.info.create_text(16, 70, anchor="w", text="Sin equipos conectados", fill=ACC, font=_font(9, True))
+        self.info.create_text(16, 96, anchor="w", text="Versión %s    ·    puertos %d / %d" % (VERSION, PORT_CTL, PORT_DISC), fill=MUT, font=_font(8))
+
+        self.pinc = Card(self, w, 134); self.pinc.pack(padx=x, pady=8)
+        self.pinc.create_text(16, 14, anchor="w", text="PIN para conectar", fill=MUT, font=_font(9))
+        self._pin = self.pinc.create_text(16, 30, anchor="nw", text="", fill=ACC, font=_font(24, True))
+        self.pinc.create_window(w - 128, 56, anchor="nw", window=gbtn(self.pinc, "Nuevo PIN", self._new_pin))
+        self.pinc.create_text(16, 106, anchor="w", text="Pedir PIN (opcional)", fill=FG, font=_font(10))
+        self._pin_tg = Toggle(self.pinc, on=self.cfg.require_pin, cmd=self._toggle_pin)
+        self.pinc.create_window(w - 58, 94, anchor="nw", window=self._pin_tg)
+
+        self.ctrl = Card(self, w, 242); self.ctrl.pack(padx=x, pady=8)
+        self.ctrl.create_text(16, 16, anchor="w", text="Ver y controlar otra PC", fill=FG, font=_font(11, True))
+        self.ctrl.create_text(16, 38, anchor="w", text="Un clic abre su pantalla y la controlás desde acá", fill=MUT, font=_font(8))
+        self.ctrl.create_window(w - 100, 14, anchor="nw", window=gbtn(self.ctrl, "Buscar", self.scan, primary=True))
+        self.devbox = tk.Frame(self.ctrl, bg=CARD)
+        self.ctrl.create_window(12, 60, anchor="nw", window=self.devbox, width=w - 24, height=142)
+        self._empty = tk.Label(self.devbox, text="Buscando PCs en la red…", bg=CARD, fg=MUT, font=_font(9)); self._empty.pack(anchor="w", pady=8)
+        self.ctrl.create_window(16, 210, anchor="nw", window=gbtn(self.ctrl, "Agregar por IP…", self._add_ip))
+
+        self.status = tk.Label(self, text="Esperando conexiones en la red local…", bg=BG, fg=MUT, font=_font(8))
+        self.status.pack(anchor="w", padx=x + 2, pady=(8, 0))
+        self._show_pin()
+
     def _ips(self):
         r = []
         try:
@@ -888,50 +1044,63 @@ class MainWindow(tk.Tk):
                             r.append(a.address)
         except Exception: pass
         return r or ["(desconocida)"]
+
     def _log(self, s):
-        try: self.after(0, lambda: (self.logbox.insert("end", time.strftime("%H:%M:%S ") + s + "\n"), self.logbox.see("end")))
+        try: self.after(0, lambda: self.status.config(text=s))
         except Exception: pass
+
     def _refresh_clients(self):
-        self.clients_lbl.config(text="Conectados: %d" % len(self.server.clients))
+        n = len(self.server.clients)
+        self.info.itemconfig(self._cl, text="Sin equipos conectados" if n == 0 else "Conectado:  " + ",  ".join(self.server.clients))
+
+    def _show_pin(self):
+        if self.cfg.require_pin:
+            self.pinc.itemconfig(self._pin, text="  ".join(self.cfg.pin), fill=ACC)
+        else:
+            self.pinc.itemconfig(self._pin, text="Sin PIN", fill=MUT)
+
+    def _new_pin(self):
+        self.cfg.pin = "%06d" % (struct.unpack("<I", rand(4))[0] % 1000000); self.cfg.save(); self._show_pin()
+
+    def _toggle_pin(self, on):
+        self.cfg.require_pin = on; self.cfg.save(); self._show_pin()
+
     def scan(self):
-        self.tree.delete(*self.tree.get_children()); self._rows = {}; self._rowdata = {}
-        for s in self.cfg.servers: self._add_row(s)
+        self._devs = {}
+        for s in self.cfg.servers:
+            d = dict(s); d["online"] = False; self._devs[s.get("id") or s.get("host")] = d
+        self._render()
         threading.Thread(target=self._scan_bg, daemon=True).start()
+
     def _scan_bg(self):
-        for sv in discover():
-            self.after(0, lambda s=sv: self._add_row(s))
-    def _add_row(self, sv):
-        key = sv.get("id") or sv.get("host")
-        vals = (sv.get("name", ""), sv.get("host", ""), "Si" if sv.get("secure") else "No")
-        if key in self._rows:
-            self.tree.item(self._rows[key], values=vals); self._rowdata[key] = sv; return
-        self._rows[key] = self.tree.insert("", "end", values=vals); self._rowdata[key] = sv
-    def _selected_sv(self):
-        sel = self.tree.selection()
-        if not sel: return None
-        for k, iid in self._rows.items():
-            if iid == sel[0]: return self._rowdata.get(k)
-        return None
-    def _save_selected(self, e=None):
-        sv = self._selected_sv()
-        if sv: self.cfg.upsert({"id": sv.get("id", ""), "name": sv.get("name", ""), "host": sv.get("host", ""),
-                                "port": sv.get("port", PORT_CTL), "secure": sv.get("secure", False)})
-    def _open_selected(self, e=None):
-        sv = self._selected_sv()
-        if not sv: return
-        self._save_selected(); RemoteViewer(self, sv, pin=None)
+        for sv in discover(): self.after(0, lambda s=sv: self._found(s))
+
+    def _found(self, sv):
+        key = sv.get("id") or sv.get("host"); d = dict(sv); d["online"] = True; self._devs[key] = d
+        self.cfg.upsert({"id": sv.get("id", ""), "name": sv.get("name", ""), "host": sv.get("host", ""),
+                         "port": sv.get("port", PORT_CTL), "secure": sv.get("secure", False)})
+        self._render()
+
+    def _render(self):
+        for ch in self.devbox.winfo_children(): ch.destroy()
+        devs = sorted(self._devs.values(), key=lambda d: 0 if d.get("online") else 1)
+        if not devs:
+            tk.Label(self.devbox, text="No se encontraron PCs en la red.", bg=CARD, fg=MUT, font=_font(9)).pack(anchor="w", pady=8); return
+        for d in devs:
+            DeviceCard(self.devbox, d, self._open).pack(fill="x", pady=3)
+
+    def _open(self, dev):
+        RemoteViewer(self, dev, pin=None)
+
     def _add_ip(self):
-        ip = simpledialog.askstring("Agregar PC", "Direccion IP de la PC:", parent=self)
+        ip = simpledialog.askstring("Agregar PC", "Dirección IP de la PC:", parent=self)
         if not ip: return
-        self.cfg.upsert({"id": "", "name": ip, "host": ip, "port": PORT_CTL, "secure": False}); self.scan()
-    def _forget(self):
-        sv = self._selected_sv()
-        if sv and sv.get("id"): self.cfg.remove(sv["id"]); self.scan()
-    def _save_name(self):
-        self.cfg.name = self.name_var.get().strip() or self.cfg.name; self.cfg.save(); self._log("Nombre guardado")
-    def _toggle_pin(self):
-        self.cfg.require_pin = self.pin_var.get(); self.cfg.save()
-        self._log("PIN " + ("activado" if self.cfg.require_pin else "desactivado"))
+        sv = {"id": "", "name": ip, "host": ip, "port": PORT_CTL, "secure": False}
+        self.cfg.upsert(sv); d = dict(sv); d["online"] = False; self._devs[ip] = d; self._render()
+
+    def _settings(self):
+        SettingsDialog(self, self.cfg)
+
     def _quit(self):
         try: self.server.stop()
         except Exception: pass
