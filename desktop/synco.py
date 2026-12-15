@@ -1059,25 +1059,56 @@ class MainWindow(tk.Tk):
             threading.Thread(target=self._do_update, args=(deb_url,), daemon=True).start()
 
     def _do_update(self, deb_url):
-        import urllib.request, tempfile
+        import urllib.request, tempfile, shutil
         try:
             self.after(0, lambda: self._log("Descargando actualización…"))
             f = os.path.join(tempfile.gettempdir(), "synco_update.deb")
             urllib.request.urlretrieve(deb_url, f)
-            self.after(0, lambda: self._log("Instalando (ingresá la contraseña del sistema)…"))
-            # pkexec abre el diálogo gráfico del sistema: la contraseña la pone el usuario, no la app.
-            r = subprocess.run(["pkexec", "apt-get", "install", "-y", f], capture_output=True, text=True)
-            if r.returncode != 0:
-                r = subprocess.run(["pkexec", "dpkg", "-i", f], capture_output=True, text=True)
-            if r.returncode == 0:
-                self.after(0, self._update_done)
-            else:
-                err = (r.stderr or r.stdout or "error desconocido").strip()[:400]
-                self.after(0, lambda: (self._log("Falló la actualización"),
-                                       messagebox.showerror("SYNCO", "No se pudo instalar:\n%s" % err, parent=self)))
         except Exception as e:
-            self.after(0, lambda: (self._log("Error al actualizar"),
-                                   messagebox.showerror("SYNCO", "Error al actualizar: %s" % e, parent=self)))
+            self.after(0, lambda: (self._log("No se pudo descargar"),
+                                   messagebox.showerror("SYNCO", "No se pudo descargar la actualización:\n%s" % e, parent=self)))
+            return
+        # En antiX no hay polkit/pkexec (falla mudo), así que instalamos en una terminal con
+        # sudo: el usuario ve todo y escribe su contraseña. pkexec queda solo de respaldo.
+        sh = os.path.join(os.path.dirname(f), "synco_update.sh")
+        try:
+            with open(sh, "w") as fp:
+                fp.write("#!/bin/sh\n"
+                         "echo '== Instalando SYNCO (ingresá tu contraseña) =='\n"
+                         "sudo dpkg -i '%s'\n"
+                         "sudo apt-get -y -f install\n"
+                         "echo\n"
+                         "echo '== Listo. Cerrá esta ventana y reiniciá SYNCO. =='\n"
+                         "printf 'Enter para cerrar...'; read _\n" % f)
+            os.chmod(sh, 0o755)
+        except Exception:
+            sh = None
+        term = None
+        if sh:
+            for t in ("x-terminal-emulator", "roxterm", "lxterminal", "xfce4-terminal",
+                      "mate-terminal", "konsole", "gnome-terminal", "xterm"):
+                if shutil.which(t): term = t; break
+        if term:
+            try:
+                subprocess.Popen([term, "-e", "sh", sh])
+                self.after(0, lambda: self._log("Instalando en la terminal…"))
+                self.after(0, lambda: messagebox.showinfo("SYNCO",
+                    "Se abrió una terminal para instalar la actualización.\n"
+                    "Escribí tu contraseña ahí. Cuando diga «Listo», reiniciá SYNCO.", parent=self))
+                return
+            except Exception:
+                pass
+        if shutil.which("pkexec"):
+            try:
+                r = subprocess.run(["pkexec", "sh", "-c", "dpkg -i '%s'; apt-get -y -f install" % f],
+                                   capture_output=True, text=True)
+                if r.returncode == 0:
+                    self.after(0, self._update_done); return
+            except Exception:
+                pass
+        self.after(0, lambda: messagebox.showinfo("SYNCO",
+            "No pude instalar automáticamente.\nAbrí una terminal y ejecutá:\n\n"
+            "sudo dpkg -i %s\nsudo apt-get -y -f install\n\nDespués reiniciá SYNCO." % f, parent=self))
 
     def _update_done(self):
         self._log("Actualizado")
