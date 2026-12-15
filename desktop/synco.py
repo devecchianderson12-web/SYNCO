@@ -20,6 +20,20 @@ PORT_DISC, PORT_CTL = 47920, 47921
 IS_WIN = (os.name == "nt")
 IS_LINUX = sys.platform.startswith("linux")
 
+# En Linux hay que inicializar Xlib para multihilo ANTES de abrir ninguna conexión X
+# (ni Tkinter ni mss), si no mss falla al capturar desde el hilo del servidor mientras
+# la GUI usa X, y la captura cae al método lento (scrot). Debe ser la 1ra llamada Xlib.
+if IS_LINUX:
+    try:
+        import ctypes as _ctypes
+        for _xlib in ("libX11.so.6", "libX11.so"):
+            try:
+                _ctypes.CDLL(_xlib).XInitThreads(); break
+            except Exception:
+                continue
+    except Exception:
+        pass
+
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes, padding as _pad
@@ -168,7 +182,14 @@ def local_macs():
         pass
     return list(dict.fromkeys(r))
 
+_MON_CACHE = {"t": 0.0, "v": None}
 def monitors():
+    # Cache corto: la disposición de monitores casi no cambia, y en Linux cada
+    # llamada lanzaba xrandr (~516 ms medidos). Sin cache eso corría por cada frame.
+    now = time.time()
+    c = _MON_CACHE
+    if c["v"] is not None and (now - c["t"]) < 2.0:
+        return c["v"]
     out = []
     try:
         if IS_WIN:
@@ -194,6 +215,7 @@ def monitors():
         except Exception:
             pass
     if not out: out = [(0, 0, 1920, 1080)]
+    c["v"] = out; c["t"] = now
     return out
 
 def os_name():
@@ -214,7 +236,9 @@ def _tk_clip_set(s):
 # ----------------------------- backends del receptor -----------------------------
 class LinuxBackend:
     def __init__(self):
-        self._sct = None; self._glock = threading.Lock()
+        # mss por hilo: su conexión X no es compartible entre hilos; una sola
+        # instancia global se rompía al reconectar otro cliente y caía a scrot.
+        self._tls = threading.local()
     def _run(self, args):
         try: subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         except Exception: pass
@@ -247,15 +271,18 @@ class LinuxBackend:
         return False
     def grab(self, mon):
         x0, y0, w, h = mon
-        # mss: captura X11 por memoria compartida (~10 ms). Mucho más rápido que scrot/ImageGrab.
+        # mss: captura X11 rápida (~10-60 ms). Instancia POR HILO (thread-local),
+        # porque la conexión X de mss no se puede usar desde otro hilo.
         try:
             import mss
-            with self._glock:
-                if self._sct is None: self._sct = mss.mss()
-                s = self._sct.grab({"left": x0, "top": y0, "width": w, "height": h})
+            sct = getattr(self._tls, "sct", None)
+            if sct is None:
+                sct = self._tls.sct = mss.mss()
+            s = sct.grab({"left": x0, "top": y0, "width": w, "height": h})
             return Image.frombytes("RGB", (s.width, s.height), s.rgb)
         except Exception:
-            pass
+            try: self._tls.sct = None  # instancia rota: recrear en el próximo frame
+            except Exception: pass
         try:
             return ImageGrab.grab(bbox=(x0, y0, x0 + w, y0 + h))
         except Exception:
@@ -435,6 +462,34 @@ def win_vk(name):
 class Commands:
     def __init__(self, be, cfg):
         self.be = be; self.cfg = cfg
+        self._caps = {}; self._caps_lock = threading.Lock()  # captura continua por monitor
+    def _capture_loop(self, mi, c):
+        # Captura el monitor en bucle en su propio hilo: así, mientras un frame se
+        # comprime, el siguiente ya se está capturando (duplica fps en varios núcleos).
+        while True:
+            if time.time() - c["last"] > 3.0:  # sin demanda: terminar el hilo
+                with self._caps_lock: self._caps.pop(mi, None)
+                return
+            try:
+                mons = monitors(); idx = max(0, min(len(mons) - 1, mi)); x0, y0, w, h = mons[idx]
+                img = self.be.grab(mons[idx])
+                with c["lock"]: c["img"] = img; c["sz"] = (w, h)
+            except Exception:
+                time.sleep(0.05)
+    def _capture_get(self, mi, mons):
+        now = time.time()
+        with self._caps_lock:
+            c = self._caps.get(mi)
+            if c is None:
+                c = self._caps[mi] = {"img": None, "sz": None, "last": now, "lock": threading.Lock()}
+                threading.Thread(target=self._capture_loop, args=(mi, c), daemon=True).start()
+            c["last"] = now
+        for _ in range(240):  # esperar el 1er frame (hasta ~1.2 s en el arranque)
+            with c["lock"]:
+                if c["img"] is not None: return c["img"], c["sz"]
+            time.sleep(0.005)
+        idx = max(0, min(len(mons) - 1, mi)); x0, y0, w, h = mons[idx]
+        return self.be.grab(mons[idx]), (w, h)
     def run(self, m):
         a = m.get("a", ""); be = self.be
         try:
@@ -487,16 +542,17 @@ class Commands:
         v, mu = be.vol_get(); return {"t": "vol", "v": v, "mute": mu}
     def _shot(self, mon, maxw, q):
         mons = monitors(); mi = max(0, min(len(mons) - 1, mon)); x0, y0, w, h = mons[mi]
-        img = self.be.grab(mons[mi]).convert("RGB")
+        img, (w, h) = self._capture_get(mi, mons)  # frame más reciente del hilo de captura
+        maxw = max(320, min(3840, maxw)); k = min(1.0, maxw / w)
+        ow, oh = max(1, int(w * k)), max(1, int(h * k))
+        small = img.resize((ow, oh), Image.BILINEAR)  # imagen nueva: no toca el buffer compartido
         try:
             cx, cy = self.be.cursor()
             if x0 <= cx < x0 + w and y0 <= cy < y0 + h:
-                d = ImageDraw.Draw(img, "RGBA"); r = max(6, w // 160); px, py = cx - x0, cy - y0
+                d = ImageDraw.Draw(small, "RGBA"); r = max(5, ow // 160)
+                px, py = int((cx - x0) * k), int((cy - y0) * k)
                 d.ellipse([px - r, py - r, px + r, py + r], fill=(125, 211, 252, 220), outline=(11, 42, 58, 230), width=max(2, r // 3))
         except Exception: pass
-        maxw = max(320, min(3840, maxw)); k = min(1.0, maxw / w)
-        ow, oh = max(1, int(w * k)), max(1, int(h * k))
-        small = img.resize((ow, oh), Image.BILINEAR)
         buf = io.BytesIO(); small.save(buf, "JPEG", quality=max(10, min(95, q)))
         return {"t": "scr", "mon": mon, "n": len(mons), "w": ow, "h": oh, "sw": w, "sh": h, "img": b64(buf.getvalue())}
     def _ls(self, path):
@@ -778,187 +834,6 @@ class Card(tk.Canvas):
         super().__init__(master, width=w, height=h, bg=BG, highlightthickness=0, bd=0)
         rrect(self, 1, 1, w - 1, h - 1, 16, fill=CARD, outline=LINE)
 
-# Fila de una PC remota, estilo DualScreen (chip con ícono, nombre, estado y flecha).
-class DeviceCard(tk.Canvas):
-    def __init__(self, master, dev, on_open, w=392):
-        super().__init__(master, width=w, height=56, bg=CARD, highlightthickness=0, bd=0, cursor="hand2")
-        self.dev = dev; self.on_open = on_open; self.w = w
-        self.bind("<Enter>", lambda e: self._draw(True))
-        self.bind("<Leave>", lambda e: self._draw(False))
-        self.bind("<Button-1>", lambda e: on_open(dev))
-        self._draw(False)
-    def _draw(self, hv):
-        self.delete("all"); w = self.w
-        rrect(self, 1, 1, w - 1, 52, 12, fill="#232c38" if hv else CHIP, outline=ACC if hv else LINE)
-        rrect(self, 10, 8, 50, 48, 10, fill="#2c3542", outline="")
-        self.create_rectangle(19, 19, 41, 33, outline=ACC, width=2)
-        self.create_rectangle(27, 33, 33, 37, fill=ACC, outline="")
-        self.create_rectangle(22, 37, 38, 39, fill=ACC, outline="")
-        self.create_text(62, 16, anchor="w", text=self.dev.get("name", "PC"), fill=FG, font=_font(11, True))
-        online = self.dev.get("online", True)
-        self.create_oval(63, 33, 71, 41, fill=GREEN if online else MUT, outline="")
-        if online:
-            st = (self.dev.get("host", "") + " · pide PIN") if self.dev.get("secure") else self.dev.get("host", "")
-        else:
-            st = "Guardada · " + self.dev.get("host", "")
-        self.create_text(78, 37, anchor="w", text=st, fill=MUT, font=_font(8))
-        self.create_text(w - 18, 27, text="›", fill=ACC if hv else MUT, font=_font(16, True))
-
-TK2NAME = {"Return": "ENTER", "BackSpace": "BACK", "Tab": "TAB", "Escape": "ESC", "space": "SPACE",
-    "Delete": "DELETE", "Insert": "INSERT", "Home": "HOME", "End": "END", "Prior": "PGUP", "Next": "PGDN",
-    "Up": "UP", "Down": "DOWN", "Left": "LEFT", "Right": "RIGHT", "Print": "PRINTSCREEN", "Caps_Lock": "CAPSLOCK",
-    "F1": "F1", "F2": "F2", "F3": "F3", "F4": "F4", "F5": "F5", "F6": "F6", "F7": "F7", "F8": "F8",
-    "F9": "F9", "F10": "F10", "F11": "F11", "F12": "F12"}
-
-class RemoteViewer(tk.Toplevel):
-    QUALITY = {"Baja": (55, 1100), "Media": (72, 1500), "Alta": (85, 1920)}
-
-    def __init__(self, master, sv, pin=None):
-        super().__init__(master)
-        self.sv = sv; self.conn = ClientConn(); self.running = True
-        self.tkimg = None; self.rw = self.rh = 1; self.sw = self.sh = 1
-        self.ox = self.oy = 0; self.mon = 0; self.nmon = 1
-        self.q, self.maxw = self.QUALITY["Media"]
-        self._inflight = 0; self._ilock = threading.Lock(); self._wake = threading.Event()
-        self._frame = None; self._flock = threading.Lock(); self._last_move = 0.0; self._maxed = False
-        self.title("SYNCO — " + sv.get("name", sv.get("host", "")))
-        self.configure(bg=BG); self.geometry("1100x680"); self.minsize(560, 380)
-        try: self.iconphoto(False, _TKROOT.iconph) if hasattr(_TKROOT, "iconph") else None
-        except Exception: pass
-
-        bar = tk.Frame(self, bg=CARD); bar.pack(fill="x")
-        tk.Label(bar, text=sv.get("name", sv.get("host", "")), bg=CARD, fg=FG, font=_font(10, True)).pack(side="left", padx=12, pady=7)
-        gbtn(bar, "Maximizar", self.toggle_max).pack(side="right", padx=(4, 10), pady=6)
-        self.mon_btn = gbtn(bar, "Monitor 1", self.next_mon); self.mon_btn.pack(side="right", padx=4, pady=6)
-        self.qbtn = gbtn(bar, "Calidad: Media", self.cycle_quality); self.qbtn.pack(side="right", padx=4, pady=6)
-        self.status = tk.Label(bar, text="Conectando…", bg=CARD, fg=MUT, font=_font(9)); self.status.pack(side="right", padx=10)
-
-        self.canvas = tk.Canvas(self, bg=BG, highlightthickness=0, cursor="arrow"); self.canvas.pack(fill="both", expand=True)
-        self.canvas.bind("<Motion>", self.on_motion)
-        self.canvas.bind("<ButtonPress-1>", lambda e: self.on_press(e, "l")); self.canvas.bind("<ButtonRelease-1>", lambda e: self.on_release(e, "l"))
-        self.canvas.bind("<ButtonPress-3>", lambda e: self.on_press(e, "r")); self.canvas.bind("<ButtonRelease-3>", lambda e: self.on_release(e, "r"))
-        self.canvas.bind("<ButtonPress-2>", lambda e: self.on_press(e, "m")); self.canvas.bind("<ButtonRelease-2>", lambda e: self.on_release(e, "m"))
-        self.canvas.bind("<Double-Button-1>", lambda e: self.conn.send("mc", b="l", n=2))
-        self.canvas.bind("<MouseWheel>", lambda e: self.conn.send("ms", y=int(e.delta)))
-        self.canvas.bind("<Button-4>", lambda e: self.conn.send("ms", y=120)); self.canvas.bind("<Button-5>", lambda e: self.conn.send("ms", y=-120))
-        self.bind("<KeyPress>", self.on_key)
-        self.protocol("WM_DELETE_WINDOW", self.close)
-        self.conn.on_msg = self._on_msg
-        self.conn.on_close = lambda: self.after(0, lambda: self.status.config(text="Desconectado"))
-        threading.Thread(target=self._connect, args=(pin,), daemon=True).start()
-        self.after(16, self._pump)
-
-    def _connect(self, pin):
-        try:
-            info = self.conn.connect(self.sv["host"], self.sv.get("port", PORT_CTL), pin)
-            self.nmon = int(info.get("monitors", 1) or 1)
-            self.after(0, lambda: self.status.config(text="Conectado"))
-            threading.Thread(target=self._stream, daemon=True).start()
-        except PermissionError:
-            self.after(0, self._ask_pin)
-        except Exception as e:
-            self.after(0, lambda: (messagebox.showerror("SYNCO", "No se pudo conectar:\n%s" % e, parent=self), self.close()))
-
-    def _ask_pin(self):
-        pin = simpledialog.askstring("PIN", "Escribí el PIN de %s:" % self.sv.get("name", "la PC"), parent=self, show="*")
-        if not pin: self.close(); return
-        threading.Thread(target=self._connect, args=(pin,), daemon=True).start()
-
-    def _target_w(self):
-        try: w = self.canvas.winfo_width()
-        except Exception: w = 1280
-        return max(640, min(self.maxw, w))
-
-    # Pedidos encauzados: mantiene 2 capturas en vuelo (sin sleep fijo) para máxima fluidez en la LAN.
-    def _stream(self):
-        while self.running and self.conn.alive:
-            send = 0
-            with self._ilock:
-                send = 2 - self._inflight
-                if send > 0: self._inflight += send
-            if send > 0:
-                w = self._target_w()
-                for _ in range(send): self.conn.send("scr", mon=self.mon, w=w, q=self.q)
-            self._wake.wait(0.25); self._wake.clear()
-
-    def _on_msg(self, o):
-        if o.get("t") != "scr" or not o.get("img"): return
-        with self._ilock:
-            if self._inflight > 0: self._inflight -= 1
-        self._wake.set()
-        try:
-            im = Image.open(io.BytesIO(base64.b64decode(o["img"]))).convert("RGB")
-            self.sw = o.get("sw", im.width); self.sh = o.get("sh", im.height)
-            with self._flock: self._frame = im
-        except Exception: pass
-
-    def _pump(self):
-        if not self.running: return
-        im = None
-        with self._flock:
-            if self._frame is not None: im = self._frame; self._frame = None
-        if im is not None: self._show(im)
-        self.after(16, self._pump)
-
-    def _show(self, im):
-        cw = max(1, self.canvas.winfo_width()); chh = max(1, self.canvas.winfo_height())
-        k = min(cw / im.width, chh / im.height)
-        nw, nh = max(1, int(im.width * k)), max(1, int(im.height * k))
-        if (nw, nh) != (im.width, im.height): im = im.resize((nw, nh), Image.BILINEAR)
-        self.ox = (cw - nw) // 2; self.oy = (chh - nh) // 2; self.rw = nw; self.rh = nh
-        self.tkimg = ImageTk.PhotoImage(im)
-        self.canvas.delete("all"); self.canvas.create_image(self.ox, self.oy, anchor="nw", image=self.tkimg)
-
-    def _map(self, x, y):
-        fx = (x - self.ox) / self.rw if self.rw else 0
-        fy = (y - self.oy) / self.rh if self.rh else 0
-        return max(0.0, min(1.0, fx)), max(0.0, min(1.0, fy))
-
-    def on_motion(self, e):
-        now = time.time()
-        if now - self._last_move < 0.016: return
-        self._last_move = now
-        fx, fy = self._map(e.x, e.y); self.conn.send("mabs", mon=self.mon, fx=fx, fy=fy)
-
-    def on_press(self, e, b):
-        self.focus_set(); fx, fy = self._map(e.x, e.y)
-        self.conn.send("mabs", mon=self.mon, fx=fx, fy=fy); self.conn.send("md", b=b)
-
-    def on_release(self, e, b): self.conn.send("mu", b=b)
-
-    def on_key(self, e):
-        name = TK2NAME.get(e.keysym)
-        mods = []
-        if e.state & 0x4: mods.append("CTRL")
-        if e.state & 0x8 or e.state & 0x80: mods.append("ALT")
-        if mods and (name or (e.char and e.char.strip())):
-            self.conn.send("kc", keys=mods + [name or e.char.upper()]); return
-        if name: self.conn.send("k", k=name)
-        elif e.char and e.char.isprintable() and e.char.strip(): self.conn.send("txt", s=e.char)
-
-    def cycle_quality(self):
-        order = ["Baja", "Media", "Alta"]
-        cur = next((k for k, v in self.QUALITY.items() if v == (self.q, self.maxw)), "Media")
-        nxt = order[(order.index(cur) + 1) % len(order)]
-        self.q, self.maxw = self.QUALITY[nxt]; self.qbtn.config(text="Calidad: " + nxt)
-
-    def next_mon(self):
-        if self.nmon > 1: self.mon = (self.mon + 1) % self.nmon; self.mon_btn.config(text="Monitor %d" % (self.mon + 1))
-
-    def toggle_max(self):
-        self._maxed = not self._maxed
-        try: self.attributes("-zoomed", self._maxed)
-        except Exception:
-            try: self.state("zoomed" if self._maxed else "normal")
-            except Exception: self.attributes("-fullscreen", self._maxed)
-
-    def close(self):
-        self.running = False
-        try: self.conn.close()
-        except Exception: pass
-        try: self.destroy()
-        except Exception: pass
-
 class SettingsDialog(tk.Toplevel):
     def __init__(self, master, cfg):
         super().__init__(master); self.cfg = cfg
@@ -1022,12 +897,10 @@ class MainWindow(tk.Tk):
         self.backend = WinBackend() if IS_WIN else LinuxBackend()
         self.server = Server(self.cfg, self.backend, log=self._log)
         self.server.on_clients = lambda: self.after(0, self._refresh_clients)
-        self._devs = {}
         self.title("SYNCO Escritorio"); self.configure(bg=BG)
-        self.geometry("460x716"); self.minsize(440, 664)
+        self.geometry("460x470"); self.minsize(440, 440)
         self._build()
         self.server.start()
-        self.after(300, self.scan)
         self._tray = None
         self._start_tray()
         # La X minimiza a la bandeja si hay bandeja; si no, cierra.
@@ -1056,16 +929,7 @@ class MainWindow(tk.Tk):
         self._pin_tg = Toggle(self.pinc, on=self.cfg.require_pin, cmd=self._toggle_pin)
         self.pinc.create_window(w - 58, 94, anchor="nw", window=self._pin_tg)
 
-        self.ctrl = Card(self, w, 242); self.ctrl.pack(padx=x, pady=8)
-        self.ctrl.create_text(16, 16, anchor="w", text="Ver y controlar otra PC", fill=FG, font=_font(11, True))
-        self.ctrl.create_text(16, 38, anchor="w", text="Un clic abre su pantalla y la controlás desde acá", fill=MUT, font=_font(8))
-        self.ctrl.create_window(w - 100, 14, anchor="nw", window=gbtn(self.ctrl, "Buscar", self.scan, primary=True))
-        self.devbox = tk.Frame(self.ctrl, bg=CARD)
-        self.ctrl.create_window(12, 60, anchor="nw", window=self.devbox, width=w - 24, height=142)
-        self._empty = tk.Label(self.devbox, text="Buscando PCs en la red…", bg=CARD, fg=MUT, font=_font(9)); self._empty.pack(anchor="w", pady=8)
-        self.ctrl.create_window(16, 210, anchor="nw", window=gbtn(self.ctrl, "Agregar por IP…", self._add_ip))
-
-        self.status = tk.Label(self, text="Esperando conexiones en la red local…", bg=BG, fg=MUT, font=_font(8))
+        self.status = tk.Label(self, text="Esperando que un dispositivo se conecte…", bg=BG, fg=MUT, font=_font(8))
         self.status.pack(anchor="w", padx=x + 2, pady=(8, 0))
         self._show_pin()
 
@@ -1100,39 +964,6 @@ class MainWindow(tk.Tk):
     def _toggle_pin(self, on):
         self.cfg.require_pin = on; self.cfg.save(); self._show_pin()
 
-    def scan(self):
-        self._devs = {}
-        for s in self.cfg.servers:
-            d = dict(s); d["online"] = False; self._devs[s.get("id") or s.get("host")] = d
-        self._render()
-        threading.Thread(target=self._scan_bg, daemon=True).start()
-
-    def _scan_bg(self):
-        for sv in discover(): self.after(0, lambda s=sv: self._found(s))
-
-    def _found(self, sv):
-        key = sv.get("id") or sv.get("host"); d = dict(sv); d["online"] = True; self._devs[key] = d
-        self.cfg.upsert({"id": sv.get("id", ""), "name": sv.get("name", ""), "host": sv.get("host", ""),
-                         "port": sv.get("port", PORT_CTL), "secure": sv.get("secure", False)})
-        self._render()
-
-    def _render(self):
-        for ch in self.devbox.winfo_children(): ch.destroy()
-        devs = sorted(self._devs.values(), key=lambda d: 0 if d.get("online") else 1)
-        if not devs:
-            tk.Label(self.devbox, text="No se encontraron PCs en la red.", bg=CARD, fg=MUT, font=_font(9)).pack(anchor="w", pady=8); return
-        for d in devs:
-            DeviceCard(self.devbox, d, self._open).pack(fill="x", pady=3)
-
-    def _open(self, dev):
-        RemoteViewer(self, dev, pin=None)
-
-    def _add_ip(self):
-        ip = simpledialog.askstring("Agregar PC", "Dirección IP de la PC:", parent=self)
-        if not ip: return
-        sv = {"id": "", "name": ip, "host": ip, "port": PORT_CTL, "secure": False}
-        self.cfg.upsert(sv); d = dict(sv); d["online"] = False; self._devs[ip] = d; self._render()
-
     def _settings(self):
         SettingsDialog(self, self.cfg)
 
@@ -1149,6 +980,7 @@ class MainWindow(tk.Tk):
         return im
 
     def _start_tray(self):
+        self._tray_ok = False
         if not pystray:
             return
         try:
@@ -1158,16 +990,31 @@ class MainWindow(tk.Tk):
                 pystray.MenuItem("Cerrar", lambda i=None: self.after(0, self._quit_app)),
             )
             self._tray = pystray.Icon("synco", self._tray_img(), "SYNCO", menu)
-            threading.Thread(target=self._tray.run, daemon=True).start()
+
+            def run():
+                try:
+                    self._tray.run(setup=self._tray_ready)
+                except Exception:
+                    self._tray = None; self._tray_ok = False
+            threading.Thread(target=run, daemon=True).start()
         except Exception:
             self._tray = None
 
+    def _tray_ready(self, icon):
+        # pystray llama esto cuando el icono ya está visible en la bandeja.
+        self._tray_ok = True
+        try: icon.visible = True
+        except Exception: pass
+
     def _on_close(self):
-        # La X: si hay bandeja, se minimiza ahí (sin pestaña en la barra de tareas); si no, cierra.
-        if self._tray:
+        # La X nunca cierra: si la bandeja está lista, oculta la ventana (sin pestaña);
+        # si no hay bandeja, minimiza a la barra de tareas (no cierra el programa).
+        if self._tray and self._tray_ok:
             self.withdraw()
+        elif self._tray:
+            self.after(500, lambda: self.withdraw() if self._tray_ok else self.iconify())
         else:
-            self._quit_app()
+            self.iconify()
 
     def _show_window(self):
         try:

@@ -94,30 +94,40 @@ def _ar_member(name, data):
     return out
 
 
-def _vendor_entries(pkgname):
-    """Empaqueta un paquete Python puro (p.ej. mss) dentro de /usr/lib/synco/<pkg>/."""
-    root = os.path.join(HERE, "vendor", pkgname)
-    entries = []; total = 0
-    if not os.path.isdir(root):
-        return entries, total
+# Paquetes Python puros empaquetados dentro del .deb (así no dependen de los repos
+# de la distro, que en antiX no traen python3-mss ni python3-pystray por defecto).
+VENDOR = ["mss", "pystray", "Xlib", "six.py"]
+
+
+def _vendor_entries(names):
+    """Empaqueta paquetes/módulos Python puros dentro de /usr/lib/synco/."""
     base = "./usr/lib/synco/"
-    seen_dirs = set()
-    for dirpath, dirnames, filenames in os.walk(root):
-        rel_dir = os.path.relpath(dirpath, os.path.join(HERE, "vendor")).replace("\\", "/")
-        d = base + rel_dir + "/"
-        if d not in seen_dirs:
-            entries.append((d, b"", 0o755, True)); seen_dirs.add(d)
-        for fn in sorted(filenames):
-            if fn.endswith((".pyc", ".pyo")): continue
-            data = open(os.path.join(dirpath, fn), "rb").read()
-            entries.append((base + rel_dir + "/" + fn, data, 0o644, False)); total += len(data)
+    vroot = os.path.join(HERE, "vendor")
+    entries = []; total = 0; seen_dirs = set()
+    for name in names:
+        p = os.path.join(vroot, name)
+        if os.path.isfile(p):  # módulo suelto, p.ej. six.py
+            data = open(p, "rb").read()
+            entries.append((base + name, data, 0o644, False)); total += len(data)
+            continue
+        if not os.path.isdir(p):
+            continue
+        for dirpath, dirnames, filenames in os.walk(p):
+            rel_dir = os.path.relpath(dirpath, vroot).replace("\\", "/")
+            d = base + rel_dir + "/"
+            if d not in seen_dirs:
+                entries.append((d, b"", 0o755, True)); seen_dirs.add(d)
+            for fn in sorted(filenames):
+                if fn.endswith((".pyc", ".pyo")): continue
+                data = open(os.path.join(dirpath, fn), "rb").read()
+                entries.append((base + rel_dir + "/" + fn, data, 0o644, False)); total += len(data)
     return entries, total
 
 
 def build(version, out_path):
     synco_py = open(os.path.join(HERE, "synco.py"), "rb").read()
     icon = _icon_png()
-    vendor_entries, vendor_size = _vendor_entries("mss")
+    vendor_entries, vendor_size = _vendor_entries(VENDOR)
     launcher = LAUNCHER.format(ver=version).replace("\r\n", "\n").encode("utf-8")
     desktop = DESKTOP.encode("utf-8")
 
