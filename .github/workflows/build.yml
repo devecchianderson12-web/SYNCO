@@ -10,10 +10,11 @@ on:
 permissions:
   contents: write
 
-# Versión = 1000 + run_number: queda siempre por encima de los builds manuales
-# (que llegaron a 16) y sigue siendo monótona creciente para el autoactualizador.
+# Versión = "1" + run_number (p.ej. run 14 -> 114): queda siempre por encima de los
+# builds manuales (que llegaron a 16) y sigue siendo monótona creciente para el
+# autoactualizador. GitHub Actions no permite aritmética en ${{ }}, por eso uso format().
 env:
-  VER: ${{ 1000 + github.run_number }}
+  VER: ${{ format('1{0}', github.run_number) }}
 
 jobs:
   receptor:
