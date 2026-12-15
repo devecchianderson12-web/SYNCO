@@ -52,8 +52,27 @@ jobs:
           name: apk
           path: SYNCO.apk
 
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Armar SYNCO-Linux.deb
+        run: |
+          python -m pip install --quiet pillow
+          mkdir -p out
+          python desktop/make_deb.py ${{ github.run_number }} "$PWD/out/SYNCO-Linux.deb"
+          dpkg-deb --info out/SYNCO-Linux.deb
+          dpkg-deb --contents out/SYNCO-Linux.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: out/SYNCO-Linux.deb
+
   release:
-    needs: [receptor, android]
+    needs: [receptor, android, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -68,10 +87,12 @@ jobs:
           make_latest: true
           body: |
             - **SYNCO.apk**: instalalo en el celular.
-            - **SYNCO.exe**: instala el receptor en la PC (menú Inicio, inicio con Windows y firewall).
-            - **SYNCO-Portable.exe**: versión portable del receptor, sin instalar (queda en la bandeja del sistema).
-            Ambos tienen que estar en la misma red Wi-Fi.
+            - **SYNCO.exe**: instala el receptor en la PC con Windows (menú Inicio, inicio con Windows y firewall).
+            - **SYNCO-Portable.exe**: versión portable del receptor para Windows, sin instalar (queda en la bandeja del sistema).
+            - **SYNCO-Linux.deb**: app de escritorio para Linux (Debian/Ubuntu). Es receptor **y** cliente: también puede conectarse a otras PCs y abrir su escritorio remoto. Instalar con `sudo apt install ./SYNCO-Linux.deb`.
+            Todos tienen que estar en la misma red Wi-Fi.
           files: |
             dist/SYNCO.apk
             dist/SYNCO-Portable.exe
             dist/SYNCO.exe
+            dist/SYNCO-Linux.deb

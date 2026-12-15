@@ -5,7 +5,14 @@ bordes redondeados y celeste con texto oscuro para que todo se lea bien.
 
 - **`android/`** — la app del celular (Kotlin, sin librerías externas, ~130 KB).
 - **`server/`** — **SYNCO Receptor** para Windows (un solo `.exe` portable, .NET Framework 4.8 que ya trae Windows).
+- **`desktop/`** — **SYNCO Escritorio** para Linux (y Windows): app de Python que es **receptor y cliente**. Como cliente descubre otras PCs en la red y, con doble clic, abre su **escritorio remoto** (ventana maximizable) con control de mouse y teclado — como el celular, pero desde otra PC. Se entrega como `SYNCO-Linux.deb`.
 - **`PROTOCOLO.md`** — cómo se hablan (descubrimiento, cifrado y órdenes).
+
+## Linux (SYNCO-Linux.deb)
+En Debian/Ubuntu: `sudo apt install ./SYNCO-Linux.deb` y abrí **SYNCO** desde el menú. Tiene dos pestañas:
+- **Servidores:** las PCs de la red. Un clic la guarda; **doble clic** abre su escritorio remoto (se puede maximizar).
+- **Este equipo:** deja que el celular o esta app controlen esta PC (nombre y PIN opcional).
+Usa las herramientas del sistema (xdotool, scrot, pactl, playerctl). Funciona en X11.
 
 ## Cómo se usa
 1. En la PC abrí **SYNCO-Portable.exe**. Queda en la bandeja del sistema.
@@ -60,6 +67,6 @@ celular. Revisa actualizaciones una vez al día.
 
 ## Compilar
 Lo hace GitHub solo con `.github/workflows/build.yml` en cada push a `main` y publica el release `SYNCOV<n>` con
-`SYNCO.apk` y `SYNCO-Portable.exe`.
+`SYNCO.apk`, `SYNCO.exe`, `SYNCO-Portable.exe` y `SYNCO-Linux.deb`.
 - La firma de la app (`android/firma/synco.jks`) va incluida para que cada versión se instale encima de la anterior.
 - En la PC, a mano: `powershell -ExecutionPolicy Bypass -File server\build.ps1`.
