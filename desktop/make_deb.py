@@ -19,7 +19,7 @@ Section: net
 Priority: optional
 Architecture: all
 Maintainer: {maint}
-Depends: python3, python3-tk, python3-pil, python3-pil.imagetk, python3-psutil, python3-cryptography, python3-mss, xdotool, scrot, x11-utils
+Depends: python3, python3-tk, python3-pil, python3-pil.imagetk, python3-psutil, python3-cryptography, xdotool, scrot, x11-utils
 Recommends: playerctl, pulseaudio-utils, xclip, x11-xserver-utils, python3-pystray, gir1.2-ayatanaappindicator3-0.1, gir1.2-appindicator3-0.1
 Installed-Size: {size}
 Description: SYNCO Escritorio - control remoto de PC (receptor y cliente)
@@ -94,9 +94,30 @@ def _ar_member(name, data):
     return out
 
 
+def _vendor_entries(pkgname):
+    """Empaqueta un paquete Python puro (p.ej. mss) dentro de /usr/lib/synco/<pkg>/."""
+    root = os.path.join(HERE, "vendor", pkgname)
+    entries = []; total = 0
+    if not os.path.isdir(root):
+        return entries, total
+    base = "./usr/lib/synco/"
+    seen_dirs = set()
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel_dir = os.path.relpath(dirpath, os.path.join(HERE, "vendor")).replace("\\", "/")
+        d = base + rel_dir + "/"
+        if d not in seen_dirs:
+            entries.append((d, b"", 0o755, True)); seen_dirs.add(d)
+        for fn in sorted(filenames):
+            if fn.endswith((".pyc", ".pyo")): continue
+            data = open(os.path.join(dirpath, fn), "rb").read()
+            entries.append((base + rel_dir + "/" + fn, data, 0o644, False)); total += len(data)
+    return entries, total
+
+
 def build(version, out_path):
     synco_py = open(os.path.join(HERE, "synco.py"), "rb").read()
     icon = _icon_png()
+    vendor_entries, vendor_size = _vendor_entries("mss")
     launcher = LAUNCHER.format(ver=version).replace("\r\n", "\n").encode("utf-8")
     desktop = DESKTOP.encode("utf-8")
 
@@ -116,7 +137,8 @@ def build(version, out_path):
         ("./usr/share/icons/hicolor/256x256/apps/", b"", 0o755, True),
         ("./usr/share/icons/hicolor/256x256/apps/synco.png", icon, 0o644, False),
     ]
-    inst_kb = (len(synco_py) + len(icon)) // 1024 + 64
+    data_entries += vendor_entries
+    inst_kb = (len(synco_py) + len(icon) + vendor_size) // 1024 + 64
     control = CONTROL.format(ver=version, maint=MAINT, size=inst_kb).replace("\r\n", "\n").encode("utf-8")
     postinst = POSTINST.replace("\r\n", "\n").encode("utf-8")
     control_entries = [

@@ -36,6 +36,11 @@ try:
     import pystray
 except Exception:
     pystray = None
+# Permite importar paquetes empaquetados junto al script (p.ej. mss vendored en el .deb).
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+except Exception:
+    pass
 
 # ----------------------------- utilidades -----------------------------
 def b64(b): return base64.b64encode(b).decode("ascii")
